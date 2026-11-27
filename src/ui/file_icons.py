@@ -19,9 +19,8 @@ import uuid
 from ctypes import wintypes
 from functools import lru_cache
 
-from PySide6.QtCore import QStandardPaths
-from PySide6.QtGui import QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QApplication, QStyle
+from PySide6.QtCore import QRectF, QStandardPaths, Qt
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPixmap
 
 logger = logging.getLogger(__name__)
 
@@ -110,12 +109,28 @@ class _ShellIconExtractor:
     def _setup(self) -> None:
         if sys.platform != "win32":
             return
+        # v6.9.55: en un equip sense Python instal·lat, els DLL de pywin32
+        # (pywintypes313.dll, pythoncom313.dll) viuen a _internal\pywin32_system32.
+        # Cal registrar-los explícitament abans d'importar win32ui; si no, la
+        # importació falla i s'acabava mostrant icones monocromes de recanvi.
+        base = getattr(sys, "_MEIPASS", None)
+        if base:
+            for sub in ("pywin32_system32", "pythonwin", "win32", os.path.join("win32", "lib")):
+                dll_dir = os.path.join(base, sub)
+                if not os.path.isdir(dll_dir):
+                    continue
+                try:
+                    os.add_dll_directory(dll_dir)
+                except Exception:  # noqa: BLE001
+                    pass
+                if dll_dir not in sys.path:
+                    sys.path.append(dll_dir)
         try:
             import win32con  # noqa: PLC0415
             import win32gui  # noqa: PLC0415
             import win32ui  # noqa: PLC0415
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Icones del shell no disponibles (pywin32): %s", exc)
+        except Exception as exc:
+            logger.warning("Icones del shell no disponibles (pywin32): %s", exc, exc_info=True)
             return
 
         try:
@@ -407,13 +422,80 @@ _FALLBACK_ICONS = {
 }
 
 
-def _fallback_icon(ext: str) -> QIcon:
-    app = QApplication.instance()
-    if app is None:
-        return QIcon()
-    name = _FALLBACK_ICONS.get(ext, "SP_FileIcon")
-    standard = getattr(QStyle.StandardPixmap, name, QStyle.StandardPixmap.SP_FileIcon)
-    return QIcon(app.style().standardIcon(standard))
+_COLOR_BY_STANDARD = {
+    "SP_FileDialogContentsView": "#42a5f5",  # imatges
+    "SP_MediaVolume": "#7e57c2",  # vídeo
+    "SP_MediaPlay": "#fb8c00",  # àudio
+    "SP_FileDialogStart": "#a0522d",  # arxius comprimits
+    "SP_FileDialogDetailedView": "#43a047",  # documents
+    "SP_ComputerIcon": "#5c6bc0",  # executables
+    "SP_FileIcon": "#607d8b",  # altres
+}
+
+
+def _fallback_folder_icon(size: int) -> QIcon:
+    """Carpeta groga dibuixada (recanvi quan el shell no dona icones)."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(Qt.PenStyle.NoPen)
+    radius = max(1.0, size * 0.12)
+    tab = QRectF(size * 0.10, size * 0.16, size * 0.42, size * 0.22)
+    painter.setBrush(QColor("#f9a825"))
+    painter.drawRoundedRect(tab, radius, radius)
+    body = QRectF(size * 0.08, size * 0.28, size * 0.84, size * 0.58)
+    painter.setBrush(QColor("#fbc02d"))
+    painter.drawRoundedRect(body, radius, radius)
+    painter.setBrush(QColor(255, 255, 255, 70))
+    painter.drawRoundedRect(
+        QRectF(
+            body.left() + body.width() * 0.06,
+            body.top() + body.height() * 0.10,
+            body.width() * 0.88,
+            body.height() * 0.16,
+        ),
+        radius,
+        radius,
+    )
+    painter.end()
+    return QIcon(pm)
+
+
+def _fallback_file_icon(ext: str, size: int) -> QIcon:
+    """Fitxer de recanvi amb color per categoria (mai monocrom)."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(Qt.PenStyle.NoPen)
+    standard = _FALLBACK_ICONS.get(ext, "SP_FileIcon")
+    color = "#e53935" if ext == ".pdf" else _COLOR_BY_STANDARD.get(standard, "#607d8b")
+    radius = max(1.0, size * 0.14)
+    margin = max(1.0, size * 0.10)
+    body = QRectF(margin, margin * 1.4, size - 2 * margin, size - margin * 2.4)
+    painter.setBrush(QColor(color))
+    painter.drawRoundedRect(body, radius, radius)
+    # "plec" blanc a la cantonada superior dreta
+    fold = max(2.0, size * 0.24)
+    path = QPainterPath()
+    path.moveTo(body.right() - fold, body.top())
+    path.lineTo(body.right(), body.top() + fold)
+    path.lineTo(body.right() - fold, body.top() + fold)
+    path.closeSubpath()
+    painter.setBrush(QColor(255, 255, 255, 190))
+    painter.drawPath(path)
+    # extensió en blanc (només si hi cap)
+    label = (ext or "").lstrip(".").upper()[:3]
+    if label and size >= 24:
+        font = painter.font()
+        font.setBold(True)
+        font.setPixelSize(int(size * 0.38))
+        painter.setFont(font)
+        painter.setPen(QColor("white"))
+        painter.drawText(body.adjusted(0, fold * 0.6, 0, 0), Qt.AlignmentFlag.AlignCenter, label)
+    painter.end()
+    return QIcon(pm)
 
 
 def _norm(path: str) -> str:
@@ -428,6 +510,7 @@ class ShellIconProvider:
         self._cache: dict[str, QIcon] = {}
         self._jumbo_checked: set[str] = set()
         self._known_folders: dict[str, str] | None = None
+        self._fallback_logged = False
 
     @property
     def available(self) -> bool:
@@ -442,7 +525,7 @@ class ShellIconProvider:
             name=name,
             attributes=_FILE_ATTRIBUTE_NORMAL,
             use_attributes=True,
-            fallback=lambda: _fallback_icon(ext),
+            fallback=lambda: _fallback_file_icon(ext, size),
         )
 
     def folder_icon(self, path: str | None = None, size: int = _SIZE_SMALL) -> QIcon:
@@ -454,7 +537,7 @@ class ShellIconProvider:
                 name=str(path),
                 attributes=_FILE_ATTRIBUTE_DIRECTORY,
                 use_attributes=False,
-                fallback=lambda: _fallback_icon(""),
+                fallback=lambda: _fallback_folder_icon(size),
             )
         return self._cached(
             key="folder",
@@ -462,7 +545,7 @@ class ShellIconProvider:
             name=_FAKE_FOLDER,
             attributes=_FILE_ATTRIBUTE_DIRECTORY,
             use_attributes=True,
-            fallback=lambda: _fallback_icon(""),
+            fallback=lambda: _fallback_folder_icon(size),
         )
 
     # -------------------------------------------------------------- internals
@@ -481,6 +564,12 @@ class ShellIconProvider:
             icon = self._extractor.build_icon(name, attributes, use_attributes)
             if icon is None or icon.isNull():
                 icon = fallback()
+                if not self._fallback_logged:
+                    self._fallback_logged = True
+                    logger.warning(
+                        "El shell no ha donat icones; usant icones de recanvi en color (clau=%s)",
+                        key,
+                    )
             self._cache[key] = icon
 
         if (

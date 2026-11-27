@@ -1,5 +1,24 @@
 # Changelog JMComander
 
+## Versió 6.9.55 - Novembre 2026
+
+### Icones en color també sense shell (portàtil nou)
+
+En un equip sense Python instal·lat les icones podien sortir planes i sense color
+(monocromes), tant de carpetes com de fitxers.
+
+- **`src/ui/file_icons.py`**: abans d'importar `win32ui` es registren les carpetes
+  dels DLL de pywin32 del paquet (`_internal\pywin32_system32`, `pythonwin`,
+  `win32`) amb `os.add_dll_directory`. Així la importació funciona en equips nets.
+- Si tot i així el shell no dona icones, abans es feien servir els *standard icons*
+  de Qt (monocroms a l'estil Windows 11). Ara es dibuixen icones de recanvi
+  pròpies **en color**: carpeta groga i fitxers amb color per categoria
+  (imatges blau, vídeo lila, àudio taronja, arxius marró, documents verd, PDF
+  vermell, executables indi) i l'extensió en blanc.
+- Log nou: si s'ha d'usar el recanvi, s'escriu un `WARNING` amb la causa (abans
+  passava desapercebut).
+
+
 ## Versió 6.9.54 - Novembre 2026
 
 ### Transferències més ordenades (USB lenta)
