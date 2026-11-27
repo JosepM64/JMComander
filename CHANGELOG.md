@@ -1,5 +1,22 @@
 # Changelog JMComander
 
+## Versió 6.9.56 - Novembre 2026
+
+### Icones visibles en vista de detall encara que no hi hagi shell
+
+La v6.9.55 va afegir icones de recanvi en color, però en **vista de detall** el
+model demana les icones amb mida 0. El recanvi creava un `QPixmap(0, 0)` (nul) i
+el resultat eren files **sense icona**: es veien buides i planes, tant carpetes
+com fitxers.
+
+- **`src/ui/file_icons.py`**: `_fallback_folder_icon()` i `_fallback_file_icon()`
+  normalitzen la mida a un mínim de 16 px. Així, si el shell no dona icones, la
+  vista de detall mostra la carpeta groga i els fitxers amb color per categoria
+  i l'extensió (TXT, PDF, JPG...).
+- Verificat amb el build desplegat forçant que `win32ui` no carregui: carpeta i
+  fitxers es distingeixen a simple vista.
+
+
 ## Versió 6.9.55 - Novembre 2026
 
 ### Icones en color també sense shell (portàtil nou)

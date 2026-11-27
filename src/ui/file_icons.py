@@ -435,6 +435,9 @@ _COLOR_BY_STANDARD = {
 
 def _fallback_folder_icon(size: int) -> QIcon:
     """Carpeta groga dibuixada (recanvi quan el shell no dona icones)."""
+    # En vista de detall el model demana mida 0; un QPixmap(0, 0) seria nul i
+    # l'explorador mostraria files sense icona.
+    size = max(int(size or 0), _SIZE_SMALL)
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
@@ -464,6 +467,7 @@ def _fallback_folder_icon(size: int) -> QIcon:
 
 def _fallback_file_icon(ext: str, size: int) -> QIcon:
     """Fitxer de recanvi amb color per categoria (mai monocrom)."""
+    size = max(int(size or 0), _SIZE_SMALL)
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
