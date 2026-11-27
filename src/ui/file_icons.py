@@ -49,6 +49,7 @@ _SHGFI_LARGEICON = 0x000000000
 _SHGFI_SYSICONINDEX = 0x000004000
 _SHGFI_USEFILEATTRIBUTES = 0x000000010
 _ILD_TRANSPARENT = 0x00000001
+_DI_NORMAL = 0x0003
 _FILE_ATTRIBUTE_NORMAL = 0x80
 _FILE_ATTRIBUTE_DIRECTORY = 0x10
 _IID_IIMAGELIST = uuid.UUID("{46EB5926-582E-4017-9FDF-E8998DAA0950}")
@@ -89,6 +90,51 @@ class _SHFILEINFOW(ctypes.Structure):
     ]
 
 
+class _ICONINFO(ctypes.Structure):
+    _fields_ = [
+        ("fIcon", wintypes.BOOL),
+        ("xHotspot", wintypes.DWORD),
+        ("yHotspot", wintypes.DWORD),
+        ("hbmMask", wintypes.HBITMAP),
+        ("hbmColor", wintypes.HBITMAP),
+    ]
+
+
+class _BITMAP(ctypes.Structure):
+    _fields_ = [
+        ("bmType", ctypes.c_long),
+        ("bmWidth", ctypes.c_long),
+        ("bmHeight", ctypes.c_long),
+        ("bmWidthBytes", ctypes.c_long),
+        ("bmPlanes", wintypes.WORD),
+        ("bmBitsPixel", wintypes.WORD),
+        ("bmBits", ctypes.c_void_p),
+    ]
+
+
+class _BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [
+        ("biSize", wintypes.DWORD),
+        ("biWidth", ctypes.c_long),
+        ("biHeight", ctypes.c_long),
+        ("biPlanes", wintypes.WORD),
+        ("biBitCount", wintypes.WORD),
+        ("biCompression", wintypes.DWORD),
+        ("biSizeImage", wintypes.DWORD),
+        ("biXPelsPerMeter", ctypes.c_long),
+        ("biYPelsPerMeter", ctypes.c_long),
+        ("biClrUsed", wintypes.DWORD),
+        ("biClrImportant", wintypes.DWORD),
+    ]
+
+
+class _BITMAPINFO(ctypes.Structure):
+    _fields_ = [
+        ("bmiHeader", _BITMAPINFOHEADER),
+        ("bmiColors", wintypes.DWORD * 3),
+    ]
+
+
 class _ShellIconExtractor:
     """Extreu icones de Windows i les converteix a ``QPixmap``."""
 
@@ -96,9 +142,7 @@ class _ShellIconExtractor:
         self.available = False
         self._shell32 = None
         self._user32 = None
-        self._win32con = None
-        self._win32gui = None
-        self._win32ui = None
+        self._gdi32 = None
         self._get_image_list = None
         self._get_icon_proto = None
         self._iid = None
@@ -109,30 +153,10 @@ class _ShellIconExtractor:
     def _setup(self) -> None:
         if sys.platform != "win32":
             return
-        # v6.9.55: en un equip sense Python instal·lat, els DLL de pywin32
-        # (pywintypes313.dll, pythoncom313.dll) viuen a _internal\pywin32_system32.
-        # Cal registrar-los explícitament abans d'importar win32ui; si no, la
-        # importació falla i s'acabava mostrant icones monocromes de recanvi.
-        base = getattr(sys, "_MEIPASS", None)
-        if base:
-            for sub in ("pywin32_system32", "pythonwin", "win32", os.path.join("win32", "lib")):
-                dll_dir = os.path.join(base, sub)
-                if not os.path.isdir(dll_dir):
-                    continue
-                try:
-                    os.add_dll_directory(dll_dir)
-                except Exception:  # noqa: BLE001
-                    pass
-                if dll_dir not in sys.path:
-                    sys.path.append(dll_dir)
-        try:
-            import win32con  # noqa: PLC0415
-            import win32gui  # noqa: PLC0415
-            import win32ui  # noqa: PLC0415
-        except Exception as exc:
-            logger.warning("Icones del shell no disponibles (pywin32): %s", exc, exc_info=True)
-            return
-
+        # v6.9.57: HICON -> imatge sense pywin32. En un equip sense Python
+        # `win32ui` depèn de les MFC i fallava amb "DLL load failed while
+        # importing win32ui", deixant l'app sense icones del shell. Ara tot es
+        # fa amb ctypes (shell32/user32/gdi32), que són DLL del propi Windows.
         try:
             shell32 = ctypes.WinDLL("shell32", use_last_error=True)
             shell32.SHGetFileInfoW.argtypes = [
@@ -167,15 +191,50 @@ class _ShellIconExtractor:
             user32.DrawIconEx.restype = wintypes.BOOL
             user32.DestroyIcon.argtypes = [wintypes.HICON]
             user32.DestroyIcon.restype = wintypes.BOOL
+            user32.GetIconInfo.argtypes = [wintypes.HICON, ctypes.POINTER(_ICONINFO)]
+            user32.GetIconInfo.restype = wintypes.BOOL
+            user32.GetDC.argtypes = [wintypes.HWND]
+            user32.GetDC.restype = wintypes.HDC
+            user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+            user32.ReleaseDC.restype = ctypes.c_int
+
+            gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+            gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+            gdi32.CreateCompatibleDC.restype = wintypes.HDC
+            gdi32.DeleteDC.argtypes = [wintypes.HDC]
+            gdi32.DeleteDC.restype = wintypes.BOOL
+            gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+            gdi32.SelectObject.restype = wintypes.HGDIOBJ
+            gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+            gdi32.DeleteObject.restype = wintypes.BOOL
+            gdi32.GetObjectW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p]
+            gdi32.GetObjectW.restype = ctypes.c_int
+            gdi32.GetDIBits.argtypes = [
+                wintypes.HDC,
+                wintypes.HBITMAP,
+                wintypes.UINT,
+                wintypes.UINT,
+                ctypes.c_void_p,
+                ctypes.POINTER(_BITMAPINFO),
+                wintypes.UINT,
+            ]
+            gdi32.GetDIBits.restype = ctypes.c_int
+            gdi32.CreateDIBSection.argtypes = [
+                wintypes.HDC,
+                ctypes.POINTER(_BITMAPINFO),
+                wintypes.UINT,
+                ctypes.POINTER(ctypes.c_void_p),
+                wintypes.HANDLE,
+                wintypes.DWORD,
+            ]
+            gdi32.CreateDIBSection.restype = wintypes.HBITMAP
         except Exception as exc:  # noqa: BLE001
             logger.warning("Icones del shell no disponibles: %s", exc)
             return
 
         self._shell32 = shell32
         self._user32 = user32
-        self._win32con = win32con
-        self._win32gui = win32gui
-        self._win32ui = win32ui
+        self._gdi32 = gdi32
         self._get_image_list = get_image_list
         self._get_icon_proto = ctypes.WINFUNCTYPE(
             ctypes.c_long,
@@ -246,45 +305,112 @@ class _ShellIconExtractor:
             name, attributes, use_attributes, large=size >= _SIZE_LARGE
         )
 
-    def _to_image(self, hicon, size: int) -> QImage | None:
-        hdc_screen = 0
-        source_dc = memory_dc = bitmap = None
+    def _dib_bits(self, hbitmap, width: int, height: int, bpp: int) -> bytes | None:
+        """Copia els bits d'un HBITMAP com a DIB top-down (BGRA si bpp=32)."""
+        hdc_screen = self._user32.GetDC(0)
+        if not hdc_screen:
+            return None
+        mem = self._gdi32.CreateCompatibleDC(hdc_screen)
         try:
-            hdc_screen = self._win32gui.GetDC(0)
-            source_dc = self._win32ui.CreateDCFromHandle(hdc_screen)
-            memory_dc = source_dc.CreateCompatibleDC()
-            bitmap = self._win32ui.CreateBitmap()
-            bitmap.CreateCompatibleBitmap(source_dc, size, size)
-            memory_dc.SelectObject(bitmap)
-            memory_dc.FillSolidRect((0, 0, size, size), 0)
-            self._user32.DrawIconEx(
-                memory_dc.GetSafeHdc(),
-                0,
-                0,
-                hicon,
-                size,
-                size,
-                0,
-                None,
-                self._win32con.DI_NORMAL,
+            info = _BITMAPINFO()
+            header = info.bmiHeader
+            header.biSize = ctypes.sizeof(_BITMAPINFOHEADER)
+            header.biWidth = width
+            header.biHeight = -height  # negatiu = top-down
+            header.biPlanes = 1
+            header.biBitCount = bpp
+            header.biCompression = 0  # BI_RGB
+            stride = ((width * bpp + 31) // 32) * 4
+            buffer = ctypes.create_string_buffer(stride * height)
+            result = self._gdi32.GetDIBits(
+                mem, hbitmap, 0, height, buffer, ctypes.byref(info), 0
             )
-            bits = bitmap.GetBitmapBits(True)
-            return QImage(bits, size, size, QImage.Format.Format_ARGB32).copy()
+            if result == 0:
+                return None
+            return buffer.raw
+        finally:
+            self._gdi32.DeleteDC(mem)
+            self._user32.ReleaseDC(0, hdc_screen)
+
+    def _draw_icon(self, hicon, info: _ICONINFO, width: int, height: int) -> QImage | None:
+        """Icones antigues sense canal alfa: dibuixa i aplica la màscara."""
+        hdc_screen = self._user32.GetDC(0)
+        if not hdc_screen:
+            return None
+        mem = self._gdi32.CreateCompatibleDC(hdc_screen)
+        bitmap = None
+        try:
+            bmi = _BITMAPINFO()
+            header = bmi.bmiHeader
+            header.biSize = ctypes.sizeof(_BITMAPINFOHEADER)
+            header.biWidth = width
+            header.biHeight = -height
+            header.biPlanes = 1
+            header.biBitCount = 32
+            header.biCompression = 0
+            bits = ctypes.c_void_p()
+            bitmap = self._gdi32.CreateDIBSection(
+                hdc_screen, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0
+            )
+            if not bitmap or not bits:
+                return None
+            old = self._gdi32.SelectObject(mem, bitmap)
+            self._user32.DrawIconEx(mem, 0, 0, hicon, width, height, 0, None, _DI_NORMAL)
+            raw = bytearray(ctypes.string_at(bits, width * height * 4))
+            mask_raw = (
+                self._dib_bits(info.hbmMask, width, height, 1) if info.hbmMask else None
+            )
+            if mask_raw is None:
+                for i in range(3, len(raw), 4):
+                    raw[i] = 255
+            else:
+                stride = ((width + 31) // 32) * 4
+                for y in range(height):
+                    row = y * stride
+                    for x in range(width):
+                        transparent = (mask_raw[row + (x >> 3)] >> (7 - (x & 7))) & 1
+                        raw[(y * width + x) * 4 + 3] = 0 if transparent else 255
+            self._gdi32.SelectObject(mem, old)
+            return QImage(bytes(raw), width, height, QImage.Format.Format_ARGB32).copy()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("No s'ha pogut dibuixar la icona del shell: %s", exc)
+            return None
+        finally:
+            if bitmap:
+                self._gdi32.DeleteObject(bitmap)
+            self._gdi32.DeleteDC(mem)
+            self._user32.ReleaseDC(0, hdc_screen)
+
+    def _to_image(self, hicon, size: int) -> QImage | None:
+        """Converteix un HICON a QImage amb ctypes (sense pywin32 ni MFC)."""
+        info = _ICONINFO()
+        if not self._user32.GetIconInfo(hicon, ctypes.byref(info)):
+            return None
+        try:
+            if not info.hbmColor:
+                return None
+            bmp = _BITMAP()
+            if not self._gdi32.GetObjectW(
+                info.hbmColor, ctypes.sizeof(bmp), ctypes.byref(bmp)
+            ):
+                return None
+            width, height = int(bmp.bmWidth), int(bmp.bmHeight)
+            if width <= 0 or height <= 0:
+                return None
+            raw = self._dib_bits(info.hbmColor, width, height, 32)
+            if raw is None:
+                return None
+            has_alpha = any(raw[i] for i in range(3, len(raw), 4))
+            if has_alpha:
+                return QImage(raw, width, height, QImage.Format.Format_ARGB32).copy()
+            return self._draw_icon(hicon, info, width, height)
         except Exception as exc:  # noqa: BLE001
             logger.debug("No s'ha pogut convertir la icona del shell (%spx): %s", size, exc)
             return None
         finally:
-            if memory_dc is not None:
-                memory_dc.DeleteDC()
-            if source_dc is not None:
-                source_dc.DeleteDC()
-            if bitmap is not None:
-                try:
-                    self._win32gui.DeleteObject(bitmap.GetHandle())
-                except Exception:  # noqa: BLE001
-                    pass
-            if hdc_screen:
-                self._win32gui.ReleaseDC(0, hdc_screen)
+            for handle in (info.hbmColor, info.hbmMask):
+                if handle:
+                    self._gdi32.DeleteObject(handle)
 
     # ------------------------------------------------------------------- API
     def build_icon(self, name: str, attributes: int, use_attributes: bool) -> QIcon | None:

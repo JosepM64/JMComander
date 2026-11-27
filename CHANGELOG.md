@@ -1,5 +1,24 @@
 # Changelog JMComander
 
+## Versió 6.9.57 - Novembre 2026
+
+### Icones reals del shell en equips sense Python, i drop sense crash
+
+En un portàtil verge el log mostrava `DLL load failed while importing win32ui:
+The specified module could not be found`: `win32ui` forma part de pywin32 i depèn
+de les MFC de Visual C++, que no hi eran. Resultat: cap icona del shell.
+
+- **`src/ui/file_icons.py`**: la conversió `HICON` → imatge ja **no fa servir
+  pywin32**. Es fa tota amb `ctypes` (`user32.GetIconInfo`, `gdi32.GetDIBits` i,
+  per a icones antigues sense alfa, `DrawIconEx` + màscara). Les icones reals de
+  l'Explorador funcionen a qualsevol Windows, sense Python ni redistribuïbles.
+  Si tot i així falla, continua havent-hi el recanvi en color.
+- **`src/ui/panel.py`**: arreglat el crash en soltar fitxers dins del panell
+  (`'QWidget' object has no attribute 'indexAt'`). Ara es busca la vista
+  propietària del viewport i s'hi crida `indexAt()`.
+- **`src/version.py`**: 6.9.56 → 6.9.57.
+
+
 ## Versió 6.9.56 - Novembre 2026
 
 ### Icones visibles en vista de detall encara que no hi hagi shell

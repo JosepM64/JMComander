@@ -1673,9 +1673,20 @@ class FilePanel(QWidget):
             return
 
         # Carpeta destí: l'element sobre el qual es solta (o la ruta actual).
+        # El viewport és un QWidget pla: indexAt() és un mètode de la vista, no
+        # del viewport. Sense això, soltar dins del panell petava amb
+        # AttributeError: 'QWidget' object has no attribute 'indexAt'.
         target_path = None
-        idx = viewport.indexAt(event.pos())
-        if idx.isValid():
+        view = None
+        for candidate in (self.tree, self.list, self.icon):
+            try:
+                if candidate.viewport() is viewport:
+                    view = candidate
+                    break
+            except RuntimeError:
+                continue
+        idx = view.indexAt(event.pos()) if view is not None else None
+        if idx is not None and idx.isValid():
             target_path = self.get_path_from_index(idx)
             if target_path and not os.path.isdir(target_path):
                 target_path = os.path.dirname(target_path)
