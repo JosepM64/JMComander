@@ -47,11 +47,15 @@ class OperationEngine(QObject):
 
     def queue_delete(self, src_list, permanent=False):
         job = DeleteJob(src_list, permanent)
+        # v6.9.58: igual que copy/move, les eliminacions van en sèrie (1 thread):
+        # esborrar dos arbres grans alhora en el mateix disc és més lent.
+        job.pool = self.transfer_pool
         self._prepare_job(job)
         return job
 
     def queue_secure_delete(self, src_list, secure_params):
         job = SecureDeleteJob(src_list, secure_params)
+        job.pool = self.transfer_pool
         self._prepare_job(job)
         return job
 

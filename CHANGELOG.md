@@ -1,5 +1,26 @@
 # Changelog JMComander
 
+## Versió 6.9.58 - Novembre 2026
+
+### Moure i eliminar amb la mateixa cua optimitzada que copiar
+
+Verificat amb una mostra real de 601 fitxers: moure dins del mateix disc,
+moure a un altre disc i eliminar (definitiu i a la paperera).
+
+- **`src/core/engine.py`**: eliminar (normal i segur) també va al
+  `transfer_pool` d'1 sol fil, com copiar/moure. Abans podia executar-se en
+  paral·lel amb una altra operació i competir pel disc.
+- **`src/core/jobs.py`**: `MoveJob` (rename al mateix volum) i `DeleteJob`
+  processen els elements ordenats per nom, igual que `CopyJob`, perquè el
+  progrés sigui previsible.
+- **`src/core/fs_utils.py`**: `is_slow_destination()` reconeix les rutes UNC
+  (`\\servidor\share`) com a xarxa encara que el servidor no respongui; abans
+  només ho feia si `GetDriveTypeW` la reconeixia. Així una còpia o un moviment
+  a xarxa no arrenca 8 workers i satura el link.
+- El moviment entre unitats ja reutilitzava `CopyJob` (ordre, 1 worker en
+  USB/xarxa, progrés cada 150 ms); ara queda verificat també per a carpetes.
+
+
 ## Versió 6.9.57 - Novembre 2026
 
 ### Icones reals del shell en equips sense Python, i drop sense crash

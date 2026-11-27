@@ -476,7 +476,8 @@ class MoveJob(BaseJob, ConflictMixin):
 
     def _run_same_volume(self, total):
         """Mateix volum: rename directe amb gestió de conflictes reutilitzada."""
-        for i, src in enumerate(self.src_list):
+        src_list = sorted(self.src_list, key=lambda p: os.path.basename(p).lower())
+        for i, src in enumerate(src_list):
             if self._check_cancelled():
                 return
             filename = os.path.basename(src)
@@ -632,7 +633,11 @@ class DeleteJob(BaseJob):
             self.signals.finished.emit()
             return
 
-        for i, src in enumerate(self.src_list):
+        # v6.9.58: mateix ordre determinista que CopyJob (per nom), així el
+        # progrés i l'ordre d'esborrat són previsibles amb molts elements.
+        src_list = sorted(self.src_list, key=lambda p: os.path.basename(p).lower())
+
+        for i, src in enumerate(src_list):
             if self._check_cancelled():
                 return
 

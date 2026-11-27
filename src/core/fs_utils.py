@@ -37,8 +37,14 @@ def is_slow_destination(path):
     """
     if os.name != "nt":
         return False
+    abs_path = os.path.abspath(path)
+    # v6.9.58: les rutes UNC (\\servidor\share) són xarxa encara que el servidor
+    # no respongui ara: GetDriveTypeW retornaria DRIVE_NO_ROOT_DIR i es copiaria
+    # amb 8 workers, saturant el link. Les rutes \\?\ i \\.\ són locals.
+    if abs_path.startswith("\\\\") and not abs_path.startswith(("\\\\?\\", "\\\\.\\")):
+        return True
     try:
-        drive = os.path.splitdrive(os.path.abspath(path))[0]
+        drive = os.path.splitdrive(abs_path)[0]
         if not drive:
             return False
         drive_type = ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(drive + "\\"))
