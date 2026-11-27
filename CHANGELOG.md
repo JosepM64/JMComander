@@ -1,5 +1,26 @@
 # Changelog JMComander
 
+## Versió 6.9.54 - Novembre 2026
+
+### Transferències més ordenades (USB lenta)
+
+Copiar diverses carpetes grans alhora podia ralentitzar-se molt, sobretot si el
+destí és una memòria USB: hi havia diversos fitxers escrivint-se en paral·lel i
+dues operacions de còpia podien avançar alhora, barrejant lectures i escriptures.
+
+- **`src/core/engine.py`**: nova cua `transfer_pool` d'**un sol fil** per a copiar,
+  moure i còpia MTP. Les transferències ara van una darrere l'altra (les altres
+  operacions mantenen la cua de 2 fils). `cancel_all()` neteja les dues cues.
+- **`src/core/jobs.py`**: `CopyJob` ordena les carpetes alfabèticament abans de
+  començar, així l'ordre és sempre el mateix; el progrés s'emet com a màxim cada
+  150 ms (abans una actualització per MB) per no saturar la cua d'esdeveniments.
+- **`src/core/fs_utils.py`**: nou `is_slow_destination()` (GetDriveTypeW:
+  extraïble/xarxa). Si el destí és lent, `copytree_with_progress` copia amb **1
+  sol worker** (seqüencial) en lloc de 4-8; a més, `dirs` i `files` s'ordenen
+  alfabèticament i el callback de progrés es limita a ~6 cops per segon.
+- Sense canvis en la cancel·lació, els diàlegs de conflicte ni la sobreescriptura.
+
+
 ## Versió 6.9.53 - Novembre 2026
 
 ### Copiar i moure entre panells: verificat de cap a cap

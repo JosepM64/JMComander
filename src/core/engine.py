@@ -15,6 +15,10 @@ class OperationEngine(QObject):
         self.parent = parent
         self.thread_pool = QThreadPool()
         self.thread_pool.setMaxThreadCount(2)
+        # v6.9.54: cua d'un sol fil per a transferències (copiar/moure).
+        # Així dues operacions no s'intercalen i una USB lenta no es satura.
+        self.transfer_pool = QThreadPool()
+        self.transfer_pool.setMaxThreadCount(1)
         self.active_jobs = []
 
     @classmethod
@@ -26,16 +30,19 @@ class OperationEngine(QObject):
     def queue_copy(self, src_list, dst_folder):
         job = CopyJob(src_list, dst_folder)
         self._prepare_job(job)
+        job.pool = self.transfer_pool
         return job
 
     def queue_move(self, src_list, dst_folder):
         job = MoveJob(src_list, dst_folder)
         self._prepare_job(job)
+        job.pool = self.transfer_pool
         return job
 
     def queue_mtp_copy(self, shell_paths, dst_folder):
         job = MtpCopyJob(shell_paths, dst_folder)
         self._prepare_job(job)
+        job.pool = self.transfer_pool
         return job
 
     def queue_delete(self, src_list, permanent=False):
@@ -58,10 +65,11 @@ class OperationEngine(QObject):
         job.signals.cancelled.connect(lambda: self._on_job_finished(job))
 
     def start_job(self, job):
+        pool = getattr(job, "pool", self.thread_pool)
         logger.info(
-            f"[Engine] start_job called, active threads: {self.thread_pool.activeThreadCount()}"  # noqa: G004
+            f"[Engine] start_job called, active threads: {pool.activeThreadCount()}"  # noqa: G004
         )
-        self.thread_pool.start(job)
+        pool.start(job)
 
     def _on_job_conflict(self, job, src, dst, index, total):
         if self.parent and hasattr(self.parent, "_handle_copy_conflict"):
@@ -75,4 +83,6 @@ class OperationEngine(QObject):
         for job in self.active_jobs:
             job.cancel()
         self.thread_pool.clear()
+        self.transfer_pool.clear()
         self.thread_pool.waitForDone(2000)
+        self.transfer_pool.waitForDone(2000)

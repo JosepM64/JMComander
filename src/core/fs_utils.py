@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,29 @@ PARALLEL_COPY_WORKERS = min(8, (os.cpu_count() or 4) * 2)
 from src.core.utils import WINDOWS_RESERVED_NAMES as _WIN_RESERVED  # noqa: E402
 
 RESERVED_NAMES = set(_WIN_RESERVED) | {".git"}
+
+DRIVE_REMOVABLE = 2
+DRIVE_REMOTE = 4
+
+
+def is_slow_destination(path):
+    """True si el destí és un dispositiu extraïble (USB) o una unitat de xarxa.
+
+    En aquests destins convé copiar d'un fitxer a l'altre (1 sol worker):
+    escriure diversos fitxers alhora satura la memòria cau del dispositiu i
+    el fa molt més lent.
+    """
+    if os.name != "nt":
+        return False
+    try:
+        drive = os.path.splitdrive(os.path.abspath(path))[0]
+        if not drive:
+            return False
+        drive_type = ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(drive + "\\"))
+    except Exception:  # noqa: BLE001
+        return False
+    else:
+        return drive_type in (DRIVE_REMOVABLE, DRIVE_REMOTE)
 
 
 def is_file_locked(path):
@@ -156,8 +180,15 @@ def copytree_with_progress(  # noqa: PLR0912, PLR0917
     files_copied = 0
     files_skipped = 0
     last_emit_bytes = 0  # throttle: només emet cada ~1MB copiat
+    last_emit_time = 0.0  # throttle temporal del callback per fitxer
     stats_lock = threading.Lock()
     cancelled_by_worker = False
+
+    # v6.9.54: a USB/xarxa, còpia seqüencial (1 worker) per no saturar el dispositiu.
+    slow_dst = is_slow_destination(dst)
+    workers = 1 if slow_dst else PARALLEL_COPY_WORKERS
+    if slow_dst:
+        logger.info("[copytree_with_progress] Destí lent (USB/xarxa): còpia seqüencial a %s", dst)
 
     def _copy_single_file(src_file, dst_file):  # noqa: PLR0912
         """Copia un fitxer i retorna bytes copiats, o None si s'ha cancel·lat."""
@@ -259,8 +290,12 @@ def copytree_with_progress(  # noqa: PLR0912, PLR0917
     # v6.9.19: per-directori amb barrera — simple i robust, evita empty-folder bug
     # global futures donava 9x però fràgil amb walk+submit paral·lel
     try:
-        with ThreadPoolExecutor(max_workers=PARALLEL_COPY_WORKERS) as executor:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
             for root, dirs, files in os.walk(src):
+                # v6.9.54: ordre estable (dirs i fitxers alfabètic) perquè la
+                # còpia siga previsible i no varie entre execucions.
+                dirs.sort(key=str.lower)
+                files.sort(key=str.lower)
                 if cancel_flag and cancel_flag():
                     return False, total_copied
 
@@ -309,9 +344,12 @@ def copytree_with_progress(  # noqa: PLR0912, PLR0917
                     except Exception:  # noqa: BLE001
                         pass
                     if progress_callback:
+                        now = time.monotonic()
                         with stats_lock:
-                            progress_callback(total_copied)
-                            last_emit_bytes = total_copied
+                            if now - last_emit_time >= 0.15:
+                                progress_callback(total_copied)
+                                last_emit_bytes = total_copied
+                                last_emit_time = now
                     if cancelled_by_worker:
                         for f in futures:
                             try:

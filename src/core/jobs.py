@@ -163,7 +163,10 @@ class CopyJob(BaseJob, ConflictMixin):
         self.signals.cancelled.emit()
 
     def run(self):  # noqa: PLR0912
-        total = len(self.src_list)
+        # v6.9.54: ordre estable (alfabètic) perquè les carpetes es copiïn
+        # sempre en el mateix ordre i no es barregin lectures/scriptures.
+        src_items = sorted(self.src_list, key=lambda p: os.path.basename(p).lower())
+        total = len(src_items)
         if total == 0:
             self.signals.finished.emit()
             return
@@ -174,7 +177,7 @@ class CopyJob(BaseJob, ConflictMixin):
         def cancel_check():
             return self.is_cancelled
 
-        for i, src in enumerate(self.src_list):
+        for i, src in enumerate(src_items):
             if self._check_cancelled():
                 return
 
@@ -202,7 +205,7 @@ class CopyJob(BaseJob, ConflictMixin):
 
         completed_size = 0
 
-        for i, src in enumerate(self.src_list):
+        for i, src in enumerate(src_items):
             if self._check_cancelled():
                 return
 
@@ -234,21 +237,20 @@ class CopyJob(BaseJob, ConflictMixin):
                     base_completed = completed_size
 
                     def progress_callback(total_copied):
+                        # v6.9.54: com a màxim ~6 actualitzacions/s (abans 1 per MB),
+                        # per no saturar la cua d'esdeveniments de Qt en USB lents.
+                        now = time.monotonic()
+                        if now - last_emit_time[0] < 0.15:  # noqa: B023
+                            return
+                        last_emit_time[0] = now  # noqa: B023
                         with progress_lock:  # noqa: B023
                             if total_size > 0:
-                                global_percent = (
-                                    int(((base_completed + total_copied) / total_size) * 100)  # noqa: B023
-                                    if total_size > 0
-                                    else 100
+                                global_percent = int(
+                                    ((base_completed + total_copied) / total_size) * 100  # noqa: B023
                                 )
                             else:
-                                # USB lent (timeout a get_tree_size): progrés estable per temps
-                                now = time.monotonic()
-                                if now - last_emit_time[0] >= 0.5:  # noqa: B023
-                                    last_emit_time[0] = now  # noqa: B023
-                                    global_percent = last_percent[0] + 1  # noqa: B023
-                                else:
-                                    global_percent = last_percent[0]  # noqa: B023
+                                # Sense total conegut (timeout a get_tree_size): progrés per temps
+                                global_percent = last_percent[0] + 1  # noqa: B023
                             if global_percent != last_percent[0] and 0 <= global_percent <= 100:  # noqa: B023
                                 last_percent[0] = min(global_percent, 99)  # noqa: B023
                                 current_file = os.path.join(filename, "...")  # noqa: B023
