@@ -77,6 +77,8 @@ class ShellBrowser(QTreeWidget):
         for item in items:
             lw_item = QTreeWidgetItem([item["name"]])
             lw_item.setData(0, Qt.ItemDataRole.UserRole, item["path"])
+            # Nom sencer en passar el ratolí (la columna es pot quedar curta)
+            lw_item.setToolTip(0, item["name"])
             lw_item.setData(0, Qt.ItemDataRole.DisplayRole + 1, item["is_dir"])
             # Mida a la columna 1: DisplayRole = bytes (numèric), es mostra amb delegate
             lw_item.setData(1, Qt.ItemDataRole.DisplayRole, int(item.get("size", 0)))

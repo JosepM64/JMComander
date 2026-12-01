@@ -121,6 +121,12 @@ class ExtendedFileSystemModel(QFileSystemModel):
         column = index.column()
         file_path = self.filePath(index)
 
+        if role == Qt.ItemDataRole.ToolTipRole and file_path:
+            # v6.9.62: en vista de llista el nom queda tallat si el panell és
+            # estret; el tooltip mostra el nom sencer i la ruta completa.
+            name = os.path.basename(file_path) or file_path
+            return f"{name}\n{file_path}" if file_path != name else name
+
         if role == Qt.ItemDataRole.UserRole:
             if column == 0 and file_path:
                 try:

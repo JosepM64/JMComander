@@ -46,6 +46,9 @@ send2trash, rarfile, py7zr, paramiko, cryptography, bcrypt, mutagen, numpy, musi
 ```
 
 ## Últimes versions
+- **v6.9.62** (2026-12-01): Nom sencer al tooltip
+  - `file_system_model.py`: `ToolTipRole` retorna `nom_complet\nruta_completa` per a fitxers i carpetes; es veu en llista, detalls i icones quan el nom queda tallat.
+  - `shell_browser.py`: tooltip amb el nom complet a la llista de l'iPhone.
 - **v6.9.61** (2026-12-01): Neteja de codi orfe
   - Eliminades funcions sense cap referencia: `mtp_handler.copy_shell_items` i `_extract_child_name_from_sid`, `ShellBrowser.get_visible_items_text`, `ArchiveBrowser.get_visible_items_text`, `MainWindow._reapply_icon_after_show`, `utils.is_windows_special_file`, `file_constants.get_category_display_name` (+ `CATEGORY_DISPLAY_NAMES`), `archive_handler.get_display_path`, `terminal.is_wezterm_available`, `IconLoader.get_theme`, `assets/icon_utils.load_icon_from_path`.
   - Es mantenen (API pública o crida dinàmica): `run_*` dels plugins, `PluginAPI.*`, `PluginManager.get_plugin/load_plugins/reload_plugin`, `ActionRegistry.list_all/list_by_category`, `DirectoryWatcher.unwatch`.

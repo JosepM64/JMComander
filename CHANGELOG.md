@@ -1,5 +1,19 @@
 # Changelog JMComander
 
+## Versió 6.9.62 - Desembre 2026
+
+### Nom sencer en passar el ratolí
+
+En la vista de llista (i també en detalls o icones) un nom llarg queda tallat
+si el panell és estret.
+
+- **`src/ui/file_system_model.py`**: el model respon a `ToolTipRole` amb el nom
+  complet del fitxer i la ruta sencera en una segona línia; el mostra el mateix
+  `QListView`/`QTreeView` en aturar el ratolí sobre qualsevol columna.
+- **`src/ui/components/shell_browser.py`**: la llista de l'iPhone també posa el
+  nom complet com a tooltip de cada item.
+
+
 ## Versió 6.9.61 - Desembre 2026
 
 ### Neteja de codi orfe
