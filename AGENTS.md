@@ -46,6 +46,8 @@ send2trash, rarfile, py7zr, paramiko, cryptography, bcrypt, mutagen, numpy, musi
 ```
 
 ## Últimes versions
+- **v6.9.63** (2026-12-01): Versions reals a `__dependencies__`
+  - `version.py` mostrava PySide6 6.11.2, Pillow 12.3.0, numpy 2.5.3...; ara reflecteix les instal·lades (PySide6 6.12.1, Pillow 13.0.0, pillow-heif 1.9.0, send2trash 2.2.0, py7zr 1.1.4, paramiko 5.1.0, cryptography 50.0.2, numpy 2.5.5).
 - **v6.9.62** (2026-12-01): Nom sencer al tooltip
   - `file_system_model.py`: `ToolTipRole` retorna `nom_complet\nruta_completa` per a fitxers i carpetes; es veu en llista, detalls i icones quan el nom queda tallat.
   - `shell_browser.py`: tooltip amb el nom complet a la llista de l'iPhone.

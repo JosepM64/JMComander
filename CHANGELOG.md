@@ -1,5 +1,18 @@
 # Changelog JMComander
 
+## Versió 6.9.63 - Desembre 2026
+
+### Versions de les dependències a "Quant a"
+
+`src/version.py` (`__dependencies__`, el que mostra el diàleg "Quant a") encara
+declarava versions antigues. Actualitzat al que hi ha instal·lat de debò:
+
+- PySide6 6.12.1, Pillow 13.0.0, pillow-heif 1.9.0, send2trash 2.2.0,
+  py7zr 1.1.4, paramiko 5.1.0, cryptography 50.0.2, numpy 2.5.5.
+- PyInstaller 6.22.3, pywin32 312, rarfile 4.5, psutil 7.2.2, bcrypt 5.0.0,
+  mutagen 1.48.1 i musicbrainzngs 0.7.1 ja eren correctes.
+
+
 ## Versió 6.9.62 - Desembre 2026
 
 ### Nom sencer en passar el ratolí
