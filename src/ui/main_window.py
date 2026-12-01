@@ -1255,13 +1255,6 @@ class MainWindow(QMainWindow):
         except Exception as _e:  # noqa: BLE001
             pass
 
-    def _reapply_icon_after_show(self):
-        if sys.platform == "win32" and self.winId():
-            try:
-                ctypes.windll.user32.RedrawWindow(int(self.winId()), None, None, 0x0500)
-            except Exception as _e:  # noqa: BLE001
-                pass
-
     def keyPressEvent(self, event):  # noqa: N802
         k, m = event.key(), event.modifiers()
         if k == Qt.Key.Key_Tab:

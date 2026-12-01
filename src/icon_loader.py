@@ -113,6 +113,3 @@ class IconLoader:
         painter.drawText(pix.rect(), Qt.AlignCenter, letter)
         painter.end()
         return QIcon(pix)
-
-    def get_theme(self) -> str:
-        return self.theme

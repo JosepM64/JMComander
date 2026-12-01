@@ -175,19 +175,6 @@ FILE_TYPE_DISPLAY = {
     ".yml": "YAML",
 }
 
-CATEGORY_DISPLAY_NAMES = {
-    "compressed": "Arxiu comprimit",
-    "video": "Video",
-    "audio": "Audio",
-    "image": "Imatge",
-    "document": "Document",
-    "code": "Codi",
-    "executable": "Executable",
-    "folder": "Carpeta",
-    "other": "Altre",
-}
-
-
 def get_file_type_display(filename):
     """Retorna el nom display abreujat del tipus d'arxiu"""
     ext = os.path.splitext(filename)[1].lower()
@@ -198,11 +185,6 @@ def get_file_category(filename):
     """Retorna la categoria d'arxiu basada en l'extensió"""
     ext = os.path.splitext(filename)[1].lower()
     return EXTENSION_CATEGORIES.get(ext, "other")
-
-
-def get_category_display_name(category):
-    """Retorna el nom display de la categoria"""
-    return CATEGORY_DISPLAY_NAMES.get(category, "Altre")
 
 
 def get_extension(filename):

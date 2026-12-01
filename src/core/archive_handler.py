@@ -358,13 +358,6 @@ class ArchiveHandler:
                 return mount
         return None
 
-    def get_display_path(self, mount_point: str) -> str:
-        """Retorna la ruta del archivo original en lugar del punto de montaje"""
-        info = self.get_mount_info(mount_point)
-        if info:
-            return f"{info.archive_path}►"
-        return mount_point
-
     def is_inside_archive(self, path: str) -> bool:
         """Indica si la ruta está dentro de un archivo comprimido"""
         return self.get_mount_info(path) is not None

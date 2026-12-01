@@ -5,7 +5,7 @@ Funcions utilitzades per múltiples mòduls sense dependències de Qt.
 
 import re
 
-_WINDOWS_SPECIAL_FILES = WINDOWS_RESERVED_NAMES = frozenset(
+WINDOWS_RESERVED_NAMES = frozenset(
     {
         "nul",
         "con",
@@ -39,12 +39,6 @@ def format_size(size: float, decimal_places: int = 1) -> str:
             return f"{size:.{decimal_places}f} {unit}"
         size /= 1024.0
     return f"{size:.{decimal_places}f} PB"
-
-
-def is_windows_special_file(filepath: str) -> bool:
-    filename = filepath.rsplit("\\", 1)[-1].rsplit("/", 1)[-1].lower()
-    name_without_ext = filename.split(".")[0] if "." in filename else filename
-    return name_without_ext in _WINDOWS_SPECIAL_FILES
 
 
 def natural_sort_key(text: str):

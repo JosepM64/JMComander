@@ -1,4 +1,4 @@
-__version__ = "6.9.60"
+__version__ = "6.9.61"
 __author__ = "Josep Maria Tapia"
 __website__ = "https://www.posicionamientowebysem.com/"
 

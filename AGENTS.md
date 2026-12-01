@@ -46,6 +46,23 @@ send2trash, rarfile, py7zr, paramiko, cryptography, bcrypt, mutagen, numpy, musi
 ```
 
 ## Últimes versions
+- **v6.9.61** (2026-12-01): Neteja de codi orfe
+  - Eliminades funcions sense cap referencia: `mtp_handler.copy_shell_items` i `_extract_child_name_from_sid`, `ShellBrowser.get_visible_items_text`, `ArchiveBrowser.get_visible_items_text`, `MainWindow._reapply_icon_after_show`, `utils.is_windows_special_file`, `file_constants.get_category_display_name` (+ `CATEGORY_DISPLAY_NAMES`), `archive_handler.get_display_path`, `terminal.is_wezterm_available`, `IconLoader.get_theme`, `assets/icon_utils.load_icon_from_path`.
+  - Es mantenen (API pública o crida dinàmica): `run_*` dels plugins, `PluginAPI.*`, `PluginManager.get_plugin/load_plugins/reload_plugin`, `ActionRegistry.list_all/list_by_category`, `DirectoryWatcher.unwatch`.
+  - `src/assets/icon_theme.py` no s'importa però es llegeix com a text des de `icon_loader.py`: no és codi mort.
+  - Comprovat amb script AST: cap cos idèntic duplicat entre mòduls; l'únic `cancel_check x2` és dins de dos bucles de `CopyJob.run` (legítim).
+- **v6.9.60** (2026-12-01): Clicar al panell de l'iPhone el fa actiu
+  - `panel.py`: el `ShellBrowser` (widget, viewport o capçalera) emet `focused` en clicar; abans Copiar agafava el PC com a origen i sortia el diàleg "no es pot copiar a MTP".
+  - `mtp_handler.py`: `_navigate_to_last_item_ex` retorna la carpeta pare → la mida esperada es llegeix amb `GetDetailsOf` i l'espera de `CopyHere` valida la mida real; carpetes amb 4 s d'estabilitat (abans 1,5 s).
+- **v6.9.59** (2026-12-01): Copiar de l'iPhone fiable
+  - `mtp_handler.py`: `CopyHere` és asíncrona → cada fitxer a una carpeta temporal `.jmcomander-mtp-<uuid>` i `_wait_for_shell_copy` (mida ±1 % estable 0,5 s; desconeguda 1,5 s; timeout 180 s) abans de moure al nom final. Flags `0x14` → `0x614` (NOCONFIRMMKDIR+NOERRORUI), 3 intents, `_ShellCache`, noms SID amb comes.
+  - `jobs.py`: `MtpCopyJob` emet progrés amb nom visible i valida el destí. `actions.py`: copiar/moure per `queue_mtp_copy` (`transfer_pool`, 1 fil).
+- **v6.9.58** (2026-12-01): Moure i eliminar amb la cua optimitzada
+  - `engine.py`: `queue_delete`/`queue_secure_delete` també a `transfer_pool`; `jobs.py`: `DeleteJob` i `MoveJob` (mateix volum) en ordre alfabètic; `fs_utils.is_slow_destination` retorna True per UNC encara que el servidor no respongui (excepte `\\?\` i `\\.\`).
+- **v6.9.57** (2026-11-27): Icones del shell sense MFC
+  - `file_icons.py`: conversió HICON→QImage amb ctypes (`GetIconInfo`/`GetDIBits`, `DrawIconEx`+màscara per icones antigues), zero pywin32: `win32ui` fallava en un Windows net per falta de `mfc140u.dll`.
+  - `panel.py`: `_perform_drop` resol la vista que posseeix el viewport i crida `view.indexAt(...)` (fix `'QWidget' object has no attribute 'indexAt'`).
+- **v6.9.30 – v6.9.56**: detall al `CHANGELOG.md` (icones shell, modes de vista per panell, quick help, transferències ordenades, etc.).
 - **v6.9.29** (2026-10-19): Botó iPhone visible a "Orden Barra" i toolbar principal
   - `toolbar_constants.py`: `iphone` a `TOOLBAR_MASTER_LAYOUT` (després de `explorer`).
   - `main_window.py`: acció `iphone` (icona `mdi-cellphone` nova) → `detect_iphone_panels()` als dos panells.

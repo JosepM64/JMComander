@@ -46,24 +46,3 @@ def load_icon(icon_name, fallback_pixmap=None):
         style = QApplication.style()
         return style.standardIcon(fallback_pixmap)
     return QIcon()
-
-
-def load_icon_from_path(icon_path, fallback_pixmap=None):
-    """
-    Carrega una icona des d'un path absolut.
-
-    Args:
-        icon_path: Path absolut al fitxer d'icona
-        fallback_pixmap: QStyle.StandardPixmap a usar si falla
-
-    Returns:
-        QIcon amb la icona carregada o el fallback
-    """
-
-    if icon_path and os.path.exists(icon_path):
-        return QIcon(icon_path)
-
-    if fallback_pixmap is not None:
-        style = QApplication.style()
-        return style.standardIcon(fallback_pixmap)
-    return QIcon()

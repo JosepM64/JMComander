@@ -116,9 +116,6 @@ class ShellBrowser(QTreeWidget):
             item = self.topLevelItem(i)
             item.setSelected(not item.isSelected())
 
-    def get_visible_items_text(self):
-        return [self.topLevelItem(i).text(0) for i in range(self.topLevelItemCount())]
-
     def filter_items(self, pattern_lower):
         for i in range(self.topLevelItemCount()):
             item = self.topLevelItem(i)

@@ -62,11 +62,6 @@ def find_wezterm_exe() -> str | None:
     return _check_registry_app_path()
 
 
-def is_wezterm_available() -> bool:
-    """True si WezTerm està instal·lat i localitzable."""
-    return find_wezterm_exe() is not None
-
-
 def build_wezterm_command(exe: str, directory: str) -> list:
     """Construeix `wezterm start [--cwd dir]`; sense --cwd si el dir no és vàlid."""
     cmd = [exe, "start"]

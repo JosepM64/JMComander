@@ -92,9 +92,6 @@ class ArchiveBrowser(QListWidget):
             item = self.item(i)
             item.setSelected(not item.isSelected())
 
-    def get_visible_items_text(self):
-        return [self.item(i).text() for i in range(self.count())]
-
     def filter_items(self, pattern_lower):
         for i in range(self.count()):
             item = self.item(i)

@@ -1,5 +1,33 @@
 # Changelog JMComander
 
+## Versió 6.9.61 - Desembre 2026
+
+### Neteja de codi orfe
+
+Revisió amb un script AST (referències, definicions repetides, cossos idèntics
+entre mòduls, imports no usats) i eliminació del que no cridava ningú:
+
+- **`src/core/mtp_handler.py`**: `copy_shell_items` (substituïda per
+  `MtpCopyJob`/`_copy_single_shell_item`) i `_extract_child_name_from_sid`.
+- **`src/ui/components/`**: `get_visible_items_text` a `ShellBrowser` i
+  `ArchiveBrowser` (dues còpies mortes).
+- **`src/ui/main_window.py`**: `_reapply_icon_after_show`.
+- **`src/core/utils.py`**: `is_windows_special_file` i l'àlies
+  `_WINDOWS_SPECIAL_FILES`; es conserva `WINDOWS_RESERVED_NAMES`.
+- **`src/core/file_constants.py`**: `get_category_display_name` i
+  `CATEGORY_DISPLAY_NAMES`.
+- **`src/core/archive_handler.py`**: `get_display_path`.
+- **`src/core/terminal.py`**: `is_wezterm_available`.
+- **`src/icon_loader.py`**: `IconLoader.get_theme`.
+- **`src/assets/icon_utils.py`**: `load_icon_from_path`.
+
+Es mantenen a propòsit els `run_*` dels plugins, `PluginAPI.*`,
+`PluginManager.get_plugin/load_plugins/reload_plugin`,
+`ActionRegistry.list_all/list_by_category` i `DirectoryWatcher.unwatch` (API
+pública o cridades dinàmicament). `src/assets/icon_theme.py` no s'importa, però
+`icon_loader.py` el llegeix com a text.
+
+
 ## Versió 6.9.60 - Desembre 2026
 
 ### El panell de l'iPhone ja es pot activar clicant-hi

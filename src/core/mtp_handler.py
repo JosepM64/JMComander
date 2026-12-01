@@ -343,13 +343,6 @@ def _descend_shell(folder, part):
     return None
 
 
-def _extract_child_name_from_sid(path_or_seg):
-    """Extreu el nom del fill d'una ruta MTP amb format SID-{...,Nom,...}
-    o directament d'un segment {NUM,Nom,Mida}."""
-    sid_and_child = path_or_seg.split("\\SID-")[-1] if "\\SID-" in path_or_seg else path_or_seg
-    return _sid_name(sid_and_child)
-
-
 def _find_mtp_device_folder(shell, hardware_path, child_names):  # noqa: ARG001
     """Troba dispositiu MTP navegant des de This PC i retorna la carpeta arrel.
     Cerca items amb SID- al path (dispositius portables)."""
@@ -570,27 +563,6 @@ def _move_copy_to_destination(tmp_dir, dst_folder):
         shutil.move(src, dst)
         final_name = os.path.basename(dst)
     return final_name
-
-
-def copy_shell_items(shell_paths, dst_folder):
-    """
-    Copia items MTP (iPhone) al destí usant Shell.CopyHere de Windows.
-    Retorna (copiats, errors) amb els noms.
-    Síncron — per a còpies des de la UI fer servir MtpCopyJob (jobs.py).
-    """
-    shell = _get_shell()
-    cache = _ShellCache(shell)
-    copied = []
-    errors = []
-
-    for shell_path in shell_paths:
-        try:
-            copied.append(_copy_single_shell_item(shell, dst_folder, shell_path, cache))
-        except Exception as e:  # noqa: BLE001
-            logger.warning("Error copiant %s: %s", shell_path, e)
-            errors.append(get_shell_display_name(shell_path))
-
-    return copied, errors
 
 
 def _copy_single_shell_item(shell, dst_folder, shell_path, cache=None):
