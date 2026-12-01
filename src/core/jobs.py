@@ -516,7 +516,11 @@ class MtpCopyJob(BaseJob):
     def run(self):
         import pythoncom  # noqa: PLC0415
 
-        from src.core.mtp_handler import _copy_single_shell_item  # noqa: PLC0415
+        from src.core.mtp_handler import (  # noqa: PLC0415
+            _copy_single_shell_item,
+            _ShellCache,
+            get_shell_display_name,
+        )
 
         pythoncom.CoInitialize()
         try:
@@ -525,34 +529,41 @@ class MtpCopyJob(BaseJob):
                 self.signals.finished.emit()
                 return
 
-            try:
-                shell = win32com.client.Dispatch("Shell.Application")
-                dst_ns = shell.NameSpace(self.dst_folder)
-            except Exception as e:  # noqa: BLE001
-                self.signals.error.emit(f"Error accedint a Shell/destí: {e}")
-                self.signals.cancelled.emit()
-                return
-            if dst_ns is None:
+            if not os.path.isdir(self.dst_folder):
                 self.signals.error.emit(f"Destí no vàlid: {self.dst_folder}")
                 self.signals.cancelled.emit()
                 return
+
+            try:
+                shell = win32com.client.Dispatch("Shell.Application")
+            except Exception as e:  # noqa: BLE001
+                self.signals.error.emit(f"Error accedint a Shell: {e}")
+                self.signals.cancelled.emit()
+                return
+
+            # Cache de carpetes/items: sense això cada foto re-enumerava el
+            # DCIM sencer per USB (la còpia anava a pas de cargol).
+            cache = _ShellCache(shell)
 
             copied = 0
             errors = []
             for i, sp in enumerate(self.shell_paths):
                 if self._check_cancelled():
                     return
-                name = os.path.basename(str(sp).rstrip("\\/")) or str(sp)
+                name = get_shell_display_name(str(sp)) or os.path.basename(str(sp)) or str(sp)
                 self._emit_progress(
                     f"Copiant del iPhone: {name} ({i + 1}/{total})...", int((i / total) * 100)
                 )
                 self.signals.file_started.emit(name, i + 1, total)
                 try:
-                    _copy_single_shell_item(shell, dst_ns, sp)
+                    # Bloqueja fins que el fitxer és al destí de debò (CopyHere
+                    # és asíncrona); retorna el nom final (pot portar " (n)").
+                    final_name = _copy_single_shell_item(shell, self.dst_folder, sp, cache)
                     copied += 1
-                    self.signals.file_finished.emit(name, True)
+                    self.signals.file_finished.emit(final_name or name, True)
                 except Exception as e:  # noqa: BLE001
                     errors.append(name)
+                    logger.warning("[MtpCopyJob] Error copiant %s: %s", name, e)
                     if not self.is_cancelled:
                         self.signals.error.emit(f"Error copiant {name}: {e}")
                     self.signals.file_finished.emit(name, False)

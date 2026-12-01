@@ -167,11 +167,11 @@ def _copy_files(ctx: ActionContext):
         == QMessageBox.StandardButton.Yes
     ):
         if _is_shell_path(s[0]):
-            # MTP/iPhone: còpia en background (la síncrona congelava la UI)
+            # MTP/iPhone: còpia en background (la síncrona congelava la UI).
+            # Via engine perquè vagi al transfer_pool (1 fil) i no es creuin
+            # dues transferències del dispositiu alhora.
             if ctx.run_operation:
-                from src.core.jobs import MtpCopyJob  # noqa: PLC0415
-
-                job = MtpCopyJob(s, d)
+                job = ctx.engine.queue_mtp_copy(s, d)
                 job.signals.finished.connect(ctx.active_panel.refresh)
                 ctx.run_operation(job, "Copiant del iPhone")
             return
@@ -195,9 +195,7 @@ def _move_files(ctx: ActionContext):
         if _is_shell_path(s[0]):
             # MTP/iPhone: no hi ha move natiu fiable -> còpia en background
             if ctx.run_operation:
-                from src.core.jobs import MtpCopyJob  # noqa: PLC0415
-
-                job = MtpCopyJob(s, d)
+                job = ctx.engine.queue_mtp_copy(s, d)
                 job.signals.finished.connect(ctx.active_panel.refresh)
                 ctx.run_operation(job, "Copiant del iPhone")
             return

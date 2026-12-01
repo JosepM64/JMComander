@@ -6,7 +6,10 @@ Extret de panel.py per complir amb SoC (Separation of Concerns).
 """
 
 import logging
+import os
+import shutil
 import time
+import uuid
 
 import win32com.client
 
@@ -18,6 +21,19 @@ _IPHONE_CACHE_TIMEOUT = 30  # resultat positiu (iPhone connectat)
 _IPHONE_NEGATIVE_TTL = 300  # sense iPhone: no re-escanejar COM a cada navegació
 _shell_app = None  # singleton COM — tot corre al thread d'UI, afinitat garantida
 
+# --- Còpia des de MTP/iPhone ------------------------------------------------
+# CopyHere és ASÍNCRON: retorna molt abans que el fitxer estigui copiat. Si no
+# s'espera, el job acaba, CoUninitialize mata la transferència i queden fitxers
+# a mitges (o cap). Per això es copia a una carpeta temporal dins del destí,
+# s'espera que l'arbre deixi de créixer i després es mou al nom definitiu.
+_MTP_COPY_FLAGS = 0x0004 | 0x0010 | 0x0200 | 0x0400
+# FOF_SILENT | FOF_NOCONFIRMATION | FOF_NOCONFIRMMKDIR | FOF_NOERRORUI
+_MTP_POLL_INTERVAL = 0.4
+_MTP_STABLE_SECONDS = 1.5  # mida desconeguda: sense canvis = acabat
+_MTP_CONFIRM_SECONDS = 0.5  # mida coneguda: confirmació després de coincidir
+_MTP_STALL_SECONDS = 180.0  # sense cap canvi de mida = còpia encallada
+_MTP_MAX_SECONDS = 6 * 3600  # per element (vídeos molt grans)
+
 
 def _get_shell():
     """Retorna la instància COM Shell.Application reutilitzada.
@@ -26,6 +42,33 @@ def _get_shell():
     if _shell_app is None:
         _shell_app = win32com.client.Dispatch("Shell.Application")
     return _shell_app
+
+
+def _sid_name(part):
+    """Nom visible d'un segment ``SID-{NUM,Nom,Mida}``; None si no és un SID.
+
+    El nom pot contenir comes (``SID-{40001,IMG,1.JPG,12345}``): per això es
+    descarta només el primer camp (número) i l'últim (mida).
+    """
+    text = str(part).strip()
+    if text.lower().startswith("sid-"):
+        text = text[4:]
+    if not text.startswith("{") or not text.endswith("}"):
+        return None
+    payload = text[1:-1]
+    pieces = payload.split(",")
+    if len(pieces) < 2:
+        return None
+    name = ",".join(pieces[1:-1]) if len(pieces) > 2 else pieces[1]
+    return name.strip() or None
+
+
+def _sid_token(part):
+    """Token per buscar dins ``item.Path`` quan el nom no és fiable."""
+    token = str(part).strip().lower()
+    if token.lower().startswith("sid-"):
+        return token
+    return token if token.startswith("{") and token.endswith("}") else None
 
 
 def get_iphone_storage_path(force_refresh=False):
@@ -170,10 +213,23 @@ def list_shell_folder(path):
 
 
 def _get_item_size(folder, item, is_dir):
-    """Obtenir mida real via GetDetailsOf (columna 2). MTP no exposa item.Size."""
+    """Mida en bytes. GetDetailsOf (columna 2) és el que dona MTP de pressa;
+    si no en surt res es prova System.Size, que és exacte."""
+    if is_dir:
+        return 0
+    size = _size_from_details(folder, item)
+    if size:
+        return size
     try:
-        if is_dir:
-            return 0
+        raw = item.ExtendedProperty("System.Size")
+        return int(raw) if raw else 0
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _size_from_details(folder, item):
+    """Converteix el text de GetDetailsOf ('2,89 MB') a bytes (arrodonit)."""
+    try:
         detail = folder.GetDetailsOf(item, 2)
         if not detail:
             return 0
@@ -265,36 +321,23 @@ def _descend_shell(folder, part):
     Retorna el subfolder o None si no troba coincidència.
     """
     part = str(part)
-    part_lower = part.lower()
-    # Eliminar prefix SID-
-    if part_lower.startswith("sid-"):
-        part = part[4:]
-    part_clean = part.strip("{}")
-    target_name = None
-
-    # Si és un SID {NUM,Nom,Mida}, el nom visible és parts[1]
-    if "," in part_clean:
-        sid_parts = part_clean.split(",")
-        if len(sid_parts) >= 2:
-            target_name = sid_parts[1].strip()
+    target_name = _sid_name(part)
+    part_token = part.lower()
 
     for item in folder.Items():
         if not item.IsFolder:
             continue
         item_name = str(item.Name)
-        # Coincideix per nom visible (SID) o per GUID dins el path
-        if target_name is not None:
-            if item_name == target_name:
+        # Coincideix per nom visible (SID) o pel token del path (GUID/SID)
+        if target_name is not None and item_name == target_name:
+            sub = item.GetFolder
+            return sub if sub is not None else None
+        try:
+            if part_token in str(item.Path).lower():
                 sub = item.GetFolder
                 return sub if sub is not None else None
-        else:
-            try:
-                item_path = str(item.Path)
-                if part_clean.lower() in item_path.lower():
-                    sub = item.GetFolder
-                    return sub if sub is not None else None
-            except Exception:  # noqa: BLE001
-                continue
+        except Exception:  # noqa: BLE001
+            continue
 
     return None
 
@@ -303,13 +346,7 @@ def _extract_child_name_from_sid(path_or_seg):
     """Extreu el nom del fill d'una ruta MTP amb format SID-{...,Nom,...}
     o directament d'un segment {NUM,Nom,Mida}."""
     sid_and_child = path_or_seg.split("\\SID-")[-1] if "\\SID-" in path_or_seg else path_or_seg
-
-    # Format: {NUM,Nom,Mida} → parts = ["{NUM", "Nom", "Mida}"]
-    if "," in sid_and_child:
-        parts = sid_and_child.split(",")
-        if len(parts) >= 3:
-            return parts[1]
-    return None
+    return _sid_name(sid_and_child)
 
 
 def _find_mtp_device_folder(shell, hardware_path, child_names):  # noqa: ARG001
@@ -359,13 +396,12 @@ def _collect_folder_items(folder):
 
 def get_shell_display_name(shell_path):
     """Retorna el nom de visualització per a rutes shell (com iPhone)."""
-    if "\\SID-" in shell_path:
-        parts = shell_path.split("\\SID-")
-        if len(parts) > 1:
-            sid_part = parts[-1]
-            if "," in sid_part:
-                return sid_part.split(",")[1].rstrip("}")
-    return shell_path.split("\\")[-1] if "\\" in shell_path else "iPhone"
+    text = str(shell_path)
+    if "\\SID-" in text:
+        name = _sid_name(text.rsplit("\\SID-", 1)[-1])
+        if name:
+            return name
+    return text.rsplit("\\", 1)[-1] if "\\" in text else "iPhone"
 
 
 def open_shell_file(shell_path):
@@ -393,95 +429,282 @@ def open_shell_file(shell_path):
     return True
 
 
+class _ShellCache:
+    """Cache de Folder/items per a un mateix apartament COM (durada d'un job).
+
+    Enumerar carpetes MTP per USB és molt lent (centenars de ms per carpeta);
+    sense cache, copiar 100 fotos re-enumerava DCIM 100 vegades.
+    """
+
+    def __init__(self, shell):
+        self._shell = shell
+        self._folders = {}
+        self._items = {}
+
+    def folder(self, path):
+        if path not in self._folders:
+            try:
+                self._folders[path] = self._shell.NameSpace(path)
+            except Exception:  # noqa: BLE001
+                self._folders[path] = None
+        return self._folders[path]
+
+    def set_folder(self, path, folder):
+        self._folders[path] = folder
+        return folder
+
+    def items(self, path, folder):
+        if path not in self._items:
+            entries = []
+            if folder is not None:
+                try:
+                    entries = [(str(item.Name), item) for item in folder.Items()]
+                except Exception:  # noqa: BLE001
+                    logger.warning("No s'han pogut enumerar els items de %s", path)
+                    entries = []
+            self._items[path] = entries
+        return self._items[path]
+
+
+def _folder_of(cache, shell, path):
+    if cache is not None:
+        return cache.folder(path)
+    try:
+        return shell.NameSpace(path)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _items_of(cache, folder, path):
+    if cache is not None:
+        return cache.items(path, folder)
+    return [(str(i.Name), i) for i in folder.Items()]
+
+
+def _tree_signature(root):
+    """(nombre de fitxers, bytes totals) d'un arbre local, per detectar progrés.
+
+    ``os.stat`` (no ``DirEntry.stat``): la mida de la cache de directori de
+    Windows es queda a 0 mentre el fitxer està obert i creixent.
+    """
+    files = 0
+    total = 0
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            entries = list(os.scandir(current))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append(entry.path)
+                else:
+                    total += os.stat(entry.path).st_size
+                    files += 1
+            except OSError:
+                continue
+    return files, total
+
+
+def _wait_for_shell_copy(tmp_dir, expected_size=0):
+    """Espera que CopyHere acabi de debò.
+
+    CopyHere no té esdeveniment de final: es considera acabat quan l'arbre
+    temporal té fitxers i (a) si es coneix la mida, coincideix amb la d'origen
+    i no canvia des de fa ``_MTP_CONFIRM_SECONDS``; (b) si no es coneix, no
+    canvia des de fa ``_MTP_STABLE_SECONDS``.
+    """
+    started = time.monotonic()
+    last_state = None
+    last_change = started
+    while True:
+        state = _tree_signature(tmp_dir)
+        now = time.monotonic()
+        if state != last_state:
+            last_state = state
+            last_change = now
+        files, size = state
+        stable = now - last_change
+        if files:
+            if expected_size > 0:
+                tolerance = max(65536, int(expected_size * 0.01))
+                if abs(size - expected_size) <= tolerance and stable >= _MTP_CONFIRM_SECONDS:
+                    return
+            elif stable >= _MTP_STABLE_SECONDS:
+                return
+        if stable >= _MTP_STALL_SECONDS:
+            if files:
+                msg = f"La còpia s'ha aturat a mitges: {files} fitxer(s), {size} bytes"
+            else:
+                msg = "El dispositiu no ha començat a copiar (MTP sense resposta)"
+            raise TimeoutError(msg)
+        if (now - started) >= _MTP_MAX_SECONDS:
+            msg = "Temps d'espera exhaurit copiant del dispositiu"
+            raise TimeoutError(msg)
+        time.sleep(_MTP_POLL_INTERVAL)
+
+
+def _unique_destination(dst):
+    """Retorna un path lliure a destí (afegeix ' (n)' si cal)."""
+    if not os.path.exists(dst):
+        return dst
+    base, ext = os.path.splitext(dst)
+    i = 1
+    while os.path.exists(f"{base} ({i}){ext}"):
+        i += 1
+    return f"{base} ({i}){ext}"
+
+
+def _move_copy_to_destination(tmp_dir, dst_folder):
+    """Mou el contingut de la carpeta temporal al destí definitiu."""
+    final_name = ""
+    for name in os.listdir(tmp_dir):
+        src = os.path.join(tmp_dir, name)
+        dst = _unique_destination(os.path.join(dst_folder, name))
+        shutil.move(src, dst)
+        final_name = os.path.basename(dst)
+    return final_name
+
+
 def copy_shell_items(shell_paths, dst_folder):
     """
     Copia items MTP (iPhone) al destí usant Shell.CopyHere de Windows.
     Retorna (copiats, errors) amb els noms.
     Síncron — per a còpies des de la UI fer servir MtpCopyJob (jobs.py).
     """
-    import os  # noqa: PLC0415
-
     shell = _get_shell()
-    dst = shell.NameSpace(dst_folder)
+    cache = _ShellCache(shell)
     copied = []
     errors = []
 
     for shell_path in shell_paths:
         try:
-            copied.append(_copy_single_shell_item(shell, dst, shell_path))
+            copied.append(_copy_single_shell_item(shell, dst_folder, shell_path, cache))
         except Exception as e:  # noqa: BLE001
             logger.warning("Error copiant %s: %s", shell_path, e)
-            errors.append(os.path.basename(str(shell_path)))
+            errors.append(get_shell_display_name(shell_path))
 
     return copied, errors
 
 
-def _copy_single_shell_item(shell, dst_ns, shell_path):
-    """Copia UN item shell al namespace destí i retorna el seu nom.
-    Llança excepció si falla — el cridador decideix com reportar-ho."""
+def _copy_single_shell_item(shell, dst_folder, shell_path, cache=None):
+    """Copia UN element shell (MTP) al destí i retorna el nom final.
 
-    if dst_ns is None:
-        msg = "Namespace destí nul"
+    CopyHere és asíncrona i no informa del final; per no donar per bona una
+    còpia a mitges es copia a una subcarpeta temporal del destí, s'espera que
+    l'arbre deixi de créixer (i que la mida coincideixi amb la d'origen) i
+    després es mou al lloc definitiu amb el primer nom lliure.
+    """
+    if not dst_folder or not os.path.isdir(dst_folder):
+        msg = f"Destí no vàlid: {dst_folder}"
         raise ValueError(msg)
-    item = _navigate_to_last_item(str(shell_path), shell)
+
+    item, parent = _navigate_to_last_item_ex(str(shell_path), shell, cache)
     if item is None:
         msg = f"Item no trobat: {shell_path}"
         raise LookupError(msg)
-    # 0x14 = FOF_NOCONFIRMATION | FOF_SILENT (sense diàlegs)
-    dst_ns.CopyHere(item, 0x14)
-    return str(item.Name)
+
+    name = str(item.Name)
+    is_dir = bool(item.IsFolder)
+    expected = _get_item_size(parent, item, is_dir) if parent is not None and not is_dir else 0
+
+    tmp_dir = os.path.join(dst_folder, f".jmcomander-mtp-{uuid.uuid4().hex[:12]}")
+    os.makedirs(tmp_dir, exist_ok=False)
+    try:
+        tmp_ns = shell.NameSpace(tmp_dir)
+        if tmp_ns is None:
+            msg = f"No s'ha pogut obrir la carpeta temporal: {tmp_dir}"
+            raise OSError(msg)
+
+        attempts = 0
+        while True:
+            attempts += 1
+            try:
+                tmp_ns.CopyHere(item, _MTP_COPY_FLAGS)
+                break
+            except Exception as exc:
+                if attempts >= 3:
+                    msg = f"CopyHere ha fallat per {name}: {exc}"
+                    raise OSError(msg) from exc
+                logger.warning(
+                    "CopyHere ha fallat (intent %d/3) per %s: %s", attempts, name, exc
+                )
+                time.sleep(1.5)
+
+        _wait_for_shell_copy(tmp_dir, expected)
+        return _move_copy_to_destination(tmp_dir, dst_folder)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def _navigate_to_last_item(path_str, shell):  # noqa: PLR0912
+def _navigate_to_last_item(path_str, shell):
+    """Compatibilitat: retorna només l'item (o None)."""
+    item, _parent = _navigate_to_last_item_ex(path_str, shell)
+    return item
+
+
+def _navigate_to_last_item_ex(path_str, shell, cache=None):  # noqa: PLR0912
     """
-    Navega des de l'arrel d'un path shell fins al darrer item (fitxer o carpeta)
-    i el retorna. Retorna None si no troba res.
+    Navega des de l'arrel d'un path shell fins al darrer item (fitxer o carpeta).
+    Retorna (item, folder_pare) o (None, None).
     Gestiona tant segments SID-{NUM,Nom,Mida} com GUIDs.
     """
     parts = _split_shell_path(path_str)
     if not parts:
-        return None
+        return None, None
 
     # Base del dispositiu: tot el path abans del primer SID/GUID
     base_path = path_str.split("\\SID-")[0].split("\\{")[0].rstrip("\\")
-    folder = shell.NameSpace(base_path)
+    current_path = base_path
+    folder = _folder_of(cache, shell, current_path)
     if folder is None:
-        return None
+        # Alguns dispositius no accepten NameSpace al path base.
+        folder = _find_mtp_device_folder(shell, base_path, [])
+        if folder is None:
+            return None, None
+        if cache is not None:
+            cache.set_folder(current_path, folder)
 
     last_item = None
     for part in parts:
-        clean_part = part[4:] if part.lower().startswith("sid-") else part
-        part_clean = clean_part.strip("{}")
-        target_name = None
-        if "," in part_clean:
-            sid_parts = part_clean.split(",")
-            if len(sid_parts) >= 2:
-                target_name = sid_parts[1].strip()
+        target_name = _sid_name(part)
+        token = _sid_token(part)
+        entries = _items_of(cache, folder, current_path)
 
         found_item = None
-        for item in folder.Items():
-            item_name = str(item.Name)
-            if target_name is not None:
+        if target_name is not None:
+            for item_name, item in entries:
                 if item_name == target_name:
                     found_item = item
                     break
-            else:
+        if found_item is None and token is not None:
+            for _item_name, item in entries:
                 try:
-                    if part_clean.lower() in str(item.Path).lower():
+                    if token in str(item.Path).lower():
                         found_item = item
                         break
                 except Exception:  # noqa: BLE001
                     continue
 
         if found_item is None:
-            return None
+            logger.warning("Segment MTP no trobat: %s (path: %s)", part, path_str)
+            return None, None
+
         last_item = found_item
+        current_path = f"{current_path}\\{part}"
         if found_item.IsFolder:
             sub_folder = found_item.GetFolder
-            if sub_folder is not None:
-                folder = sub_folder
+            if sub_folder is None:
+                sub_folder = _folder_of(cache, shell, current_path)
+            folder = sub_folder
+            if cache is not None and folder is not None:
+                cache.set_folder(current_path, folder)
+        else:
+            folder = None
 
-    return last_item
+    return last_item, folder
 
 
 def _split_shell_path(path_str):

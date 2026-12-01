@@ -1,5 +1,34 @@
 # Changelog JMComander
 
+## Versió 6.9.59 - Desembre 2026
+
+### Copiar de l'iPhone (Internal Storage) fiable
+
+La còpia des de l'iPhone podia acabar amb fitxers que faltaven, a mitges o de
+0 bytes, perquè `Shell.Application.CopyHere` és **asíncrona**: el codi antic
+donava el fitxer per acabat just després de cridar-la i el job finalitzava
+(`CoUninitialize`) mentre la transferència MTP encara corria.
+
+- **`src/core/mtp_handler.py`**: cada fitxer es copia a una carpeta temporal
+  dins del destí (`.jmcomander-mtp-<uuid>`) i s'espera que el shell acabi de
+  debò (`_wait_for_shell_copy`: mida esperada ±1 %, estable 0,5 s; si la mida
+  és desconeguda, 1,5 s estable). Després es mou al nom final, amb ` (n)` si ja
+  existia. Timeout si la còpia s'atura 180 s. Sempre s'esborra la temporal.
+- Flags de `CopyHere` passen de `0x14` a `0x614` (afegeix `NOCONFIRMMKDIR` i
+  `NOERRORUI`): sense diàlegs ni errors silenciosos en el fil de treball.
+- Fins a 3 intents per fitxer si el shell rebutja la còpia.
+- Noms dels items SID analitzats correctament encara que portin comes
+  (`SID-{40001,IMG,1.JPG,12345}`).
+- Navegació amb memòria cau (`_ShellCache`): abans es tornava a enumerar tot el
+  dispositiu per a cada fitxer, cosa molt lenta per USB.
+- Mida dels fitxers via `System.Size` quan `GetDetailsOf` no la dona.
+- **`src/core/jobs.py`**: `MtpCopyJob` valida el destí, emet progrés amb el nom
+  visible i només marca el fitxer quan és realment al disc.
+- **`src/core/actions.py`**: copiar i moure des de l'iPhone passen per
+  `queue_mtp_copy` i, per tant, pel `transfer_pool` d'un sol fil (abans dos
+  jobs MTP podien competir).
+
+
 ## Versió 6.9.58 - Novembre 2026
 
 ### Moure i eliminar amb la mateixa cua optimitzada que copiar
