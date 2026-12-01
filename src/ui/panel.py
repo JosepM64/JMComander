@@ -1554,6 +1554,18 @@ class FilePanel(QWidget):
                 self.setFocus()
                 return False
 
+            # v6.9.60: el panell de l'iPhone (ShellBrowser) no passava per cap
+            # dels casos de sota, així que clicar-hi no el feia actiu i Copiar
+            # acabava amb l'iPhone com a DESTÍ (diàleg "no es pot copiar a MTP").
+            if self.shell_browser is not None and obj in (
+                self.shell_browser,
+                self.shell_browser.viewport(),
+                self.shell_browser.header(),
+            ):
+                self.focused.emit(self)
+                self.shell_browser.setFocus()
+                return False
+
             for v in [self.tree, self.list, self.icon]:
                 if obj == v.viewport():
                     idx = v.indexAt(event.pos())

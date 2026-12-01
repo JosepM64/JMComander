@@ -30,6 +30,7 @@ _MTP_COPY_FLAGS = 0x0004 | 0x0010 | 0x0200 | 0x0400
 # FOF_SILENT | FOF_NOCONFIRMATION | FOF_NOCONFIRMMKDIR | FOF_NOERRORUI
 _MTP_POLL_INTERVAL = 0.4
 _MTP_STABLE_SECONDS = 1.5  # mida desconeguda: sense canvis = acabat
+_MTP_STABLE_FOLDER_SECONDS = 4.0  # carpetes: marge més gran entre fitxers
 _MTP_CONFIRM_SECONDS = 0.5  # mida coneguda: confirmació després de coincidir
 _MTP_STALL_SECONDS = 180.0  # sense cap canvi de mida = còpia encallada
 _MTP_MAX_SECONDS = 6 * 3600  # per element (vídeos molt grans)
@@ -508,13 +509,14 @@ def _tree_signature(root):
     return files, total
 
 
-def _wait_for_shell_copy(tmp_dir, expected_size=0):
+def _wait_for_shell_copy(tmp_dir, expected_size=0, is_folder=False):
     """Espera que CopyHere acabi de debò.
 
     CopyHere no té esdeveniment de final: es considera acabat quan l'arbre
     temporal té fitxers i (a) si es coneix la mida, coincideix amb la d'origen
     i no canvia des de fa ``_MTP_CONFIRM_SECONDS``; (b) si no es coneix, no
-    canvia des de fa ``_MTP_STABLE_SECONDS``.
+    canvia des de fa ``_MTP_STABLE_SECONDS`` (per a carpetes, un marge més gran
+    ``_MTP_STABLE_FOLDER_SECONDS``, perquè el shell pot fer pauses entre fitxers).
     """
     started = time.monotonic()
     last_state = None
@@ -532,7 +534,9 @@ def _wait_for_shell_copy(tmp_dir, expected_size=0):
                 tolerance = max(65536, int(expected_size * 0.01))
                 if abs(size - expected_size) <= tolerance and stable >= _MTP_CONFIRM_SECONDS:
                     return
-            elif stable >= _MTP_STABLE_SECONDS:
+            elif stable >= (
+                _MTP_STABLE_FOLDER_SECONDS if is_folder else _MTP_STABLE_SECONDS
+            ):
                 return
         if stable >= _MTP_STALL_SECONDS:
             if files:
@@ -633,7 +637,7 @@ def _copy_single_shell_item(shell, dst_folder, shell_path, cache=None):
                 )
                 time.sleep(1.5)
 
-        _wait_for_shell_copy(tmp_dir, expected)
+        _wait_for_shell_copy(tmp_dir, expected, is_folder=is_dir)
         return _move_copy_to_destination(tmp_dir, dst_folder)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -668,6 +672,7 @@ def _navigate_to_last_item_ex(path_str, shell, cache=None):  # noqa: PLR0912
             cache.set_folder(current_path, folder)
 
     last_item = None
+    last_parent = None
     for part in parts:
         target_name = _sid_name(part)
         token = _sid_token(part)
@@ -693,6 +698,7 @@ def _navigate_to_last_item_ex(path_str, shell, cache=None):  # noqa: PLR0912
             return None, None
 
         last_item = found_item
+        last_parent = folder
         current_path = f"{current_path}\\{part}"
         if found_item.IsFolder:
             sub_folder = found_item.GetFolder
@@ -704,7 +710,7 @@ def _navigate_to_last_item_ex(path_str, shell, cache=None):  # noqa: PLR0912
         else:
             folder = None
 
-    return last_item, folder
+    return last_item, last_parent
 
 
 def _split_shell_path(path_str):

@@ -1,5 +1,28 @@
 # Changelog JMComander
 
+## Versió 6.9.60 - Desembre 2026
+
+### El panell de l'iPhone ja es pot activar clicant-hi
+
+En detectar un iPhone, el panell del dispositiu no s'activava en clicar-hi: el
+`ShellBrowser` (la llista MTP) no passava pel filtre d'esdeveniments que marca
+el panell actiu. Per això Copiar agafava el panell del PC com a origen i
+l'iPhone com a destí, i sortia el diàleg "No se puede copiar directamente a un
+dispositivo iPhone/MTP".
+
+- **`src/ui/panel.py`**: clicar al `ShellBrowser` (llista, viewport o capçalera)
+  emet `focused` i fa el panell actiu, igual que les vistes normals.
+- Amb l'iPhone com a panell actiu, Copiar/Mover selecciona els fitxers del
+  dispositiu i els copia al PC via `queue_mtp_copy`.
+- **`src/core/mtp_handler.py`**: la navegació retorna també la carpeta pare, de
+  manera que la mida esperada del fitxer es llegeix amb `GetDetailsOf` i
+  l'espera de `CopyHere` valida la mida real (abans, sense pare, s'esperava
+  només que l'arbre s'estabilitzés).
+- En copiar **carpetes** senceres, l'estabilitat exigida passa a 4 s (abans
+  1,5 s) perquè el shell MTP pot fer pauses entre fitxers i no es doni la
+  còpia per acabada a mitges.
+
+
 ## Versió 6.9.59 - Desembre 2026
 
 ### Copiar de l'iPhone (Internal Storage) fiable
