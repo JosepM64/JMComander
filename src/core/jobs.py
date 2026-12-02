@@ -171,6 +171,15 @@ class CopyJob(BaseJob, ConflictMixin):
             self.signals.finished.emit()
             return
 
+        # v6.9.64: breadcrumb perquè el log mostri fins on va arribar una còpia
+        # que acaba tancant l'aplicació (log persistent amb rotació).
+        logger.info(
+            "[CopyJob] START %d element(s) -> %s | primer=%s",
+            total,
+            self.dst_folder,
+            os.path.basename(src_items[0]) if src_items else "",
+        )
+
         self._emit_progress("Calculando tamaño total...", 0)
         sizes = []
 
@@ -403,6 +412,12 @@ class CopyJob(BaseJob, ConflictMixin):
             end_progress = int((completed_size / total_size) * 100) if total_size > 0 else 0
             self._emit_progress(f"Copiando {filename} ({i + 1}/{total})...", min(end_progress, 100))
 
+        logger.info(
+            "[CopyJob] END copied=%d/%d cancelled=%s",
+            len(self.copied_ok),
+            total,
+            self.is_cancelled,
+        )
         self._finish_or_cancel()
 
 

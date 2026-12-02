@@ -1,5 +1,29 @@
 # Changelog JMComander
 
+## Versió 6.9.64 - Desembre 2026
+
+### Diagnòstic de tancaments inesperats (còpia gran a USB)
+
+El log s'obria amb `mode="w"`, així que cada arrencada esborrava el log de la
+sessió anterior: si el programa es tancava durant una còpia gran, no quedava cap
+prova. A més, una excepció dins d'un *slot* de PySide6 pot fer acabar el procés
+sense traça visible.
+
+- **`main.py`**: log persistent amb rotació (`jmcomander.log.1` … `.3`, es
+  conserven 3 arrencades) i obertura en mode `append`.
+- **`jmcomander-crash.log`**: `faulthandler` activat a un fitxer a part amb tots
+  els fils, per capturar fallades natives (access violation, abort) que no
+  passen per Python.
+- Marques de sortida: `=== JMComander aboutToQuit ===` i
+  `=== JMComander Exit (atexit) ===`, per distingir un tancament net d'un
+  tancament sobtat.
+- **`src/ui/main_window.py`**: `run_operation` i els slots de progrés/final/error
+  protegits amb `try/except` + `logger.exception` (si un slot peta, PySide6 pot
+  tancar l'aplicació).
+- **`src/core/jobs.py`**: breadcrumbs INFO `[CopyJob] START n elements -> destí`
+  i `[CopyJob] END copied=x/y cancelled=…` per saber fins on va arribar la còpia.
+
+
 ## Versió 6.9.63 - Desembre 2026
 
 ### Versions de les dependències a "Quant a"

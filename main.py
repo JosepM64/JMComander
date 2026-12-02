@@ -1,3 +1,5 @@
+import atexit
+import faulthandler
 import logging
 import os
 import sys
@@ -46,9 +48,34 @@ log_dir = (
 log_dir.mkdir(exist_ok=True)
 log_file = log_dir / "jmcomander.log"
 
+# v6.9.64: conservar els logs anteriors. Abans s'obria amb mode="w" i cada
+# arrencada esborrava el log de la sessió que havia petat, fent impossible
+# diagnosticar un tancament inesperat.
+try:
+    _old3 = log_dir / "jmcomander.log.3"
+    if _old3.exists():
+        _old3.unlink()
+    for _i in (2, 1):
+        _old = log_dir / f"jmcomander.log.{_i}"
+        if _old.exists():
+            _old.replace(log_dir / f"jmcomander.log.{_i + 1}")
+    if log_file.exists():
+        log_file.replace(log_dir / "jmcomander.log.1")
+except Exception as exc:
+    print(f"[WARN] No s'ha pogut rotar el log: {exc}")
+
+# faulthandler: captura errors natius (access violation, abort) que no passen
+# per les excepcions de Python. Fitxer a part, en mode append.
+_crash_file = None
+try:
+    _crash_file = open(log_dir / "jmcomander-crash.log", "a", encoding="utf-8")  # noqa: SIM115
+    faulthandler.enable(file=_crash_file, all_threads=True)
+except Exception as exc:
+    print(f"[WARN] faulthandler no disponible: {exc}")
+
 # Configurar logging con niveles separados para desarrollo vs producción
 # DEBUG para archivo (para troubleshooting), INFO para consola (más limpio)
-file_handler = logging.FileHandler(log_file, encoding="utf-8", mode="w")
+file_handler = logging.FileHandler(log_file, encoding="utf-8", mode="a")
 file_handler.setLevel(logging.DEBUG)
 file_handler.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
 
@@ -98,6 +125,15 @@ def thread_except_hook(args):
 
 
 threading.excepthook = thread_except_hook
+
+
+def _log_exit() -> None:
+    """Marca de sortida ordenada (si el procés mor, no s'escriu)."""
+    logger.info("=== JMComander Exit (atexit) ===")
+    logging.shutdown()
+
+
+atexit.register(_log_exit)
 
 logger.info("=== JMComander Startup ===")
 logger.info(f"Python version: {sys.version}")
@@ -382,6 +418,7 @@ def main():
         app = QApplication(sys.argv)
         app.setApplicationName("JMComander")
         app.setOrganizationName("JMSoftware")
+        app.aboutToQuit.connect(lambda: logger.info("=== JMComander aboutToQuit ==="))
 
         # Set Global App Icon (Critical for taskbar)
         base_path = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).parent

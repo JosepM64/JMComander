@@ -46,6 +46,10 @@ send2trash, rarfile, py7zr, paramiko, cryptography, bcrypt, mutagen, numpy, musi
 ```
 
 ## Últimes versions
+- **v6.9.64** (2026-12-02): Diagnòstic de tancaments inesperats
+  - `main.py`: log persistent amb rotació `.1`-`.3` (mode append, abans `w` esborrava l'evidència a cada arrencada); `faulthandler` a `jmcomander-crash.log`; marques `aboutToQuit` i `Exit (atexit)`.
+  - `main_window.py`: `run_operation` i slots de progrés/error protegits amb `try/except` (una excepció en un slot pot tancar l'app).
+  - `jobs.py`: `[CopyJob] START/END` al log per saber fins on va arribar una còpia.
 - **v6.9.63** (2026-12-01): Versions reals a `__dependencies__`
   - `version.py` mostrava PySide6 6.11.2, Pillow 12.3.0, numpy 2.5.3...; ara reflecteix les instal·lades (PySide6 6.12.1, Pillow 13.0.0, pillow-heif 1.9.0, send2trash 2.2.0, py7zr 1.1.4, paramiko 5.1.0, cryptography 50.0.2, numpy 2.5.5).
 - **v6.9.62** (2026-12-01): Nom sencer al tooltip

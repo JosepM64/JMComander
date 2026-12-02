@@ -1028,47 +1028,72 @@ class MainWindow(QMainWindow):
             self.status_label.setText(p.get_selection_info())
 
     def run_operation(self, j, _t):
-        self.engine.start_job(j)
-
-        # Barra in-line només al panell actiu (on es copia)
-        self.active_panel.show_inline_progress(0)
-        # Desconnectar abans de connectar: sense això, N operacions = N slots
-        # executats per cada clic al botó ✕ (sobre jobs ja morts)
-        cancel_btn = self.active_panel.inline_cancel_btn
+        # v6.9.64: cap excepció pot escapar d'un slot: PySide6 acaba el procés
+        # (qFatal) si un slot Python llança, i durant una còpia gran es veia
+        # com un tancament sobtat de l'aplicació.
         try:
-            cancel_btn.clicked.disconnect()
-        except RuntimeError:
-            pass  # no hi havia cap connexió prèvia
-        cancel_btn.clicked.connect(lambda: self._cancel_operation(j))
+            self.engine.start_job(j)
+        except Exception:
+            logger.exception("[MainWindow] No s'ha pogut iniciar el job")
+            return
 
-        if sys.platform == "win32" and self.winId():
-            self._taskbar_progress = TaskbarProgress(int(self.winId()))
-            self._taskbar_progress.set_state(TaskbarProgress.TBPF_INDETERMINATE)
-            logger.info("[MainWindow] Taskbar progress initialized")
+        try:
+            # Barra in-line només al panell actiu (on es copia)
+            self.active_panel.show_inline_progress(0)
+            # Desconnectar abans de connectar: sense això, N operacions = N slots
+            # executats per cada clic al botó ✕ (sobre jobs ja morts)
+            cancel_btn = self.active_panel.inline_cancel_btn
+            try:
+                cancel_btn.clicked.disconnect()
+            except RuntimeError:
+                pass  # no hi havia cap connexió prèvia
+            cancel_btn.clicked.connect(lambda: self._cancel_operation(j))
 
-        j.signals.progress.connect(self._on_dialog_progress)
-        j.signals.finished.connect(self._on_dialog_finished)
-        j.signals.error.connect(self._on_dialog_error)
-        if hasattr(j.signals, "file_started"):
-            j.signals.file_started.connect(self._on_inline_file_started)
+            if sys.platform == "win32" and self.winId():
+                self._taskbar_progress = TaskbarProgress(int(self.winId()))
+                self._taskbar_progress.set_state(TaskbarProgress.TBPF_INDETERMINATE)
+                logger.info("[MainWindow] Taskbar progress initialized")
+        except Exception:
+            logger.exception("[MainWindow] Error configurant la barra de progrés")
+
+        try:
+            j.signals.progress.connect(self._on_dialog_progress)
+            j.signals.finished.connect(self._on_dialog_finished)
+            j.signals.error.connect(self._on_dialog_error)
+            if hasattr(j.signals, "file_started"):
+                j.signals.file_started.connect(self._on_inline_file_started)
+        except Exception:
+            logger.exception("[MainWindow] Error connectant els senyals del job")
 
     def _on_dialog_progress(self, text, percent):
-        if self._taskbar_progress and percent > 0:
-            self._taskbar_progress.set_progress(percent, 100)
-        self.active_panel.show_inline_progress(percent, text)
-        if self.isMinimized():
-            self._flash_if_minimized()
+        try:
+            if getattr(self, "_taskbar_progress", None) and percent > 0:
+                self._taskbar_progress.set_progress(percent, 100)
+            self.active_panel.show_inline_progress(percent, text)
+            if self.isMinimized():
+                self._flash_if_minimized()
+        except Exception:
+            logger.exception("[MainWindow] Error actualitzant el progrés")
 
     def _on_inline_file_started(self, filename, current, total):
         # Actualitza només l'etiqueta amb el fitxer actual, preservant el percentatge
-        if hasattr(self.active_panel, "inline_progress_label"):
-            self.active_panel.inline_progress_label.setText(f"{filename} ({current}/{total})")
+        try:
+            panel = getattr(self, "active_panel", None)
+            if panel is not None and hasattr(panel, "inline_progress_label"):
+                panel.inline_progress_label.setText(f"{filename} ({current}/{total})")
+        except Exception:
+            logger.exception("[MainWindow] Error actualitzant el fitxer actual")
 
     def _on_dialog_finished(self):
-        if getattr(self, "_taskbar_progress", None):
-            self._taskbar_progress.clear()
-            self._taskbar_progress = None
-        self.active_panel.hide_inline_progress()
+        try:
+            if getattr(self, "_taskbar_progress", None):
+                self._taskbar_progress.clear()
+                self._taskbar_progress = None
+            panel = getattr(self, "active_panel", None)
+            if panel is not None:
+                panel.hide_inline_progress()
+        except Exception:
+            logger.exception("[MainWindow] Error amagant la barra de progrés")
 
     def _on_dialog_error(self, error_msg):
         logger.error("[MainWindow] Operation error: %s", error_msg)
@@ -1076,12 +1101,15 @@ class MainWindow(QMainWindow):
         # v6.9.20: mostrar error visible (abans només log, l'usuari veia "no apareix barra" sense saber que F:\ està protegit)
         try:
             QMessageBox.critical(self, "Error de copia", error_msg)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            logger.exception("[MainWindow] No s'ha pogut mostrar el diàleg d'error")
 
     def _cancel_operation(self, job):
-        job.cancel()
-        logger.info("[MainWindow] Operation cancelled by user")
+        try:
+            job.cancel()
+            logger.info("[MainWindow] Operation cancelled by user")
+        except Exception:
+            logger.exception("[MainWindow] Error cancel·lant l'operació")
 
     def _flash_if_minimized(self):
         if self.isMinimized() and sys.platform == "win32":
