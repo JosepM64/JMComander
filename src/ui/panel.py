@@ -531,14 +531,9 @@ class FilePanel(QWidget):
                 regex.isValid(),
                 regex.pattern() if regex.isValid() else "invalid",
             )
-            # Log current root source index
-            if (
-                self.proxy_model.current_root_source_index
-                and self.proxy_model.current_root_source_index.isValid()
-                and hasattr(self.source_model, "filePath")
-            ):
-                root_path = self.source_model.filePath(self.proxy_model.current_root_source_index)
-                logger.debug("Current root source index path: %s", root_path)
+            # Log current root path (mai desreferenciar l'index guardat)
+            if self.proxy_model.current_root_path:
+                logger.debug("Current root path: %s", self.proxy_model.current_root_path)
             # Forzar recálculo del filtro
             self.proxy_model.invalidateFilter()
             logger.debug("Filter invalidated after setting regex")
@@ -656,7 +651,7 @@ class FilePanel(QWidget):
         if self.source_model.rootPath() != path:
             self.source_model.setRootPath(path)
         source_root_idx = self.source_model.index(path)
-        self.proxy_model.set_current_root_source_index(source_root_idx)
+        self.proxy_model.set_current_root_source_index(source_root_idx, path)
         idx = self._map_root_source_index(source_root_idx)
         logger.debug(
             "apply_to_model: path=%s src_valid=%s proxy_valid=%s",
@@ -725,7 +720,7 @@ class FilePanel(QWidget):
         source_idx = self.source_model.index(self.current_path)
         if not source_idx.isValid():
             return
-        self.proxy_model.set_current_root_source_index(source_idx)
+        self.proxy_model.set_current_root_source_index(source_idx, self.current_path)
         proxy_idx = self._map_root_source_index(source_idx)
         if proxy_idx.isValid():
             for v in [self.tree, self.list, self.icon]:
@@ -778,7 +773,7 @@ class FilePanel(QWidget):
         path = self.current_path
         source_idx = self.source_model.index(path)
         if source_idx.isValid():
-            self.proxy_model.set_current_root_source_index(source_idx)
+            self.proxy_model.set_current_root_source_index(source_idx, path)
             if not self.proxy_model.mapFromSource(source_idx).isValid():
                 self.proxy_model.invalidateFilter()
         self._reapply_root_index()
@@ -808,11 +803,16 @@ class FilePanel(QWidget):
             return
         if archive_handler.is_inside_archive(self.current_path):
             return
+        # v6.9.65: NO fer setRootPath("") + setRootPath(path) a cada refresc.
+        # QFileSystemModel ja actualitza els canvis pel seu compte; el reset
+        # cada 300 ms durant una còpia gran deixava l'index del root penjant i
+        # provocava un "access violation" al fil principal.
         self.proxy_model._timestamp_cache.clear()  # noqa: SLF001
-        self.source_model.setRootPath("")
-        self.source_model.setRootPath(self.current_path)
+        if self.source_model.rootPath() != self.current_path:
+            self.source_model.setRootPath(self.current_path)
         source_root_idx = self.source_model.index(self.current_path)
-        self.proxy_model.set_current_root_source_index(source_root_idx)
+        self.proxy_model.set_current_root_source_index(source_root_idx, self.current_path)
+        self.proxy_model.invalidateFilter()
         idx = self._map_root_source_index(source_root_idx)
         if not idx.isValid():
             # No deixar mai la vista amb un root index invalid (mostraria

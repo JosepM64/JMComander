@@ -3,7 +3,7 @@ import logging
 import os
 import re
 
-from PySide6.QtCore import QModelIndex, QSortFilterProxyModel, Qt
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QSortFilterProxyModel, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QFileSystemModel
 
@@ -12,6 +12,23 @@ from src.ui.file_icons import get_icon_provider
 from src.ui.thumbnails import is_image_file
 
 logger = logging.getLogger(__name__)
+
+
+def _normalize_path(path):
+    """Normalitza un path per comparar-lo (barres, minúscules, sense barra final)."""
+    text = str(path or "").replace("\\", "/").lower()
+    if len(text) > 3 and text.endswith("/"):
+        text = text.rstrip("/")
+    return text
+
+
+def _is_under(parent, child):
+    """True si ``child`` penja estrictament a sota de ``parent`` (paths normalitzats)."""
+    if not parent or not child:
+        return False
+    if parent.endswith("/"):
+        return child.startswith(parent)
+    return child.startswith(parent + "/")
 
 
 def natural_sort_key(s):
@@ -242,6 +259,7 @@ class FileSystemProxyModel(QSortFilterProxyModel):
         super().__init__(parent)
         self.folders_only = False
         self.current_root_source_index = None
+        self.current_root_path = ""
         self._timestamp_cache = {}
         self._cache_valid = False
         self._extension_filter = None
@@ -365,76 +383,40 @@ class FileSystemProxyModel(QSortFilterProxyModel):
 
         return super().lessThan(left, right)
 
-    def _is_descendant_of(self, index, ancestor):
-        if not index.isValid() or not ancestor.isValid():
-            logger.debug("_is_descendant_of: invalid index or ancestor")
-            return False
-
-        if index == ancestor:
-            logger.debug("_is_descendant_of: index equals ancestor")
-            return True
-
-        current = index
-        while current.isValid():
-            current = current.parent()
-            if current == ancestor:
-                return True
-
-        return False
-
     def filterAcceptsRow(self, source_row, source_parent):  # noqa: N802, PLR0912
         source_model = self.sourceModel()
         if not source_model:
             return super().filterAcceptsRow(source_row, source_parent)
 
         child_idx = source_model.index(source_row, 0, source_parent)
+        if not child_idx.isValid():
+            return super().filterAcceptsRow(source_row, source_parent)
         child_name = source_model.data(child_idx)
 
         has_filter = (
             self.filterRegularExpression().isValid() and self.filterRegularExpression().pattern()
         )
 
-        # Fast path (el cas comú): fill directe del root i cap filtre actiu ->
-        # visible sense recórrer la cadena de pares ni comparar paths
-        if (
-            not has_filter
-            and not self.folders_only
-            and self._extension_filter is None
-            and self.current_root_source_index
-            and self.current_root_source_index.isValid()
-            and source_parent == self.current_root_source_index
-        ):
-            return True
+        root_path = self.current_root_path
 
-        if (
-            self.current_root_source_index
-            and self.current_root_source_index.isValid()
-            and child_idx.isValid()
-        ):
-            if child_idx == self.current_root_source_index:
-                return True
-            if hasattr(source_model, "filePath"):
-                child_path = source_model.filePath(child_idx)
-                root_path = source_model.filePath(self.current_root_source_index)
-                if child_path == root_path:
-                    return True
-
-        if not self.current_root_source_index or not self.current_root_source_index.isValid():
+        # Sense root definit no s'amaga res (comportament anterior)
+        if not root_path:
             if has_filter:
                 return super().filterAcceptsRow(source_row, source_parent)
             return True
 
-        is_descendant = self._is_descendant_of(child_idx, self.current_root_source_index)
-        is_ancestor = self._is_descendant_of(self.current_root_source_index, child_idx)
-        is_current_root = child_idx == self.current_root_source_index
-        is_child_of_current = is_descendant and (
-            source_parent == self.current_root_source_index
-            or (
-                hasattr(source_model, "filePath")
-                and source_model.filePath(source_parent)
-                == source_model.filePath(self.current_root_source_index)
-            )
-        )
+        # v6.9.65: es compara per PATH, mai es crida filePath() sobre l'index
+        # guardat: durant una còpia gran el model es reiniciava cada 300 ms i
+        # l'index cru quedava penjant -> access violation al fil principal.
+        child_path = _normalize_path(source_model.filePath(child_idx))
+        is_current_root = child_path == root_path
+        is_descendant = is_current_root or _is_under(root_path, child_path)
+        is_ancestor = _is_under(child_path, root_path)
+
+        parent_path = ""
+        if source_parent.isValid():
+            parent_path = _normalize_path(source_model.filePath(source_parent))
+        is_child_of_current = bool(root_path) and parent_path == root_path
 
         if is_ancestor and not is_current_root:
             return True
@@ -470,9 +452,6 @@ class FileSystemProxyModel(QSortFilterProxyModel):
             and hasattr(source_model, "isDir")
             and not source_model.isDir(child_idx)
         ):
-            child_path = (
-                source_model.filePath(child_idx) if hasattr(source_model, "filePath") else ""
-            )
             _, ext = os.path.splitext(child_path)
             if ext.lower() not in self._extension_filter:
                 return False
@@ -497,26 +476,28 @@ class FileSystemProxyModel(QSortFilterProxyModel):
 
         return False
 
-    def set_current_root_source_index(self, source_index):
-        self.current_root_source_index = source_index
+    def set_current_root_source_index(self, source_index, root_path=None):
+        # v6.9.65: QPersistentModelIndex s'invalida sol quan el model es
+        # reinicia; el path normalitzat és la font de veritat per filtrar.
+        if source_index is not None and source_index.isValid():
+            self.current_root_source_index = QPersistentModelIndex(source_index)
+        else:
+            self.current_root_source_index = None
+        if root_path is None and self.current_root_source_index is not None:
+            source_model = self.sourceModel()
+            if source_model is not None and hasattr(source_model, "filePath"):
+                try:
+                    root_path = source_model.filePath(source_index)
+                except Exception:  # noqa: BLE001
+                    root_path = ""
+        self.current_root_path = _normalize_path(root_path)
 
     def set_extension_filter(self, extensions):
         self._extension_filter = extensions if extensions else None
         self.invalidateFilter()
-        source_model = self.sourceModel()
-        source_index = self.current_root_source_index
-        if source_model and source_index and source_index.isValid():
-            filepath = (
-                source_model.filePath(source_index)
-                if hasattr(source_model, "filePath")
-                else "unknown"
-            )
-            logger.debug(
-                "ProxyModel: set_current_root_source_index: path='%s', isValid=%s, internalId=%s",
-                filepath,
-                source_index.isValid(),
-                source_index.internalId(),
-            )
-        else:
-            logger.debug("ProxyModel: set_current_root_source_index: invalid")
+        logger.debug(
+            "ProxyModel: set_extension_filter: root_path='%s', extensions=%s",
+            self.current_root_path,
+            self._extension_filter,
+        )
         self.invalidateFilter()

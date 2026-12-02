@@ -46,6 +46,10 @@ send2trash, rarfile, py7zr, paramiko, cryptography, bcrypt, mutagen, numpy, musi
 ```
 
 ## Últimes versions
+- **v6.9.65** (2026-12-02): Access violation en copiar molta informació a un USB
+  - `file_system_model.py`: l'arrel del proxy ja no és un `QModelIndex` cru sinó `QPersistentModelIndex` + `current_root_path` normalitzat; `filterAcceptsRow` compara paths i mai desreferencia l'índex guardat (era la línia del crash: `filePath(current_root_source_index)`).
+  - `panel.py`: `_on_watcher_refresh` ja no fa `setRootPath("")` a cada refresc de 300 ms (destruïa nodes del `QFileSystemModel` i deixava l'índex penjat); només canvia l'arrel si difereix i reaplica amb `invalidateFilter()`.
+  - Test `test_proxy_model.py` 26 checks ALL PASS (inclou reset del model simulat).
 - **v6.9.64** (2026-12-02): Diagnòstic de tancaments inesperats
   - `main.py`: log persistent amb rotació `.1`-`.3` (mode append, abans `w` esborrava l'evidència a cada arrencada); `faulthandler` a `jmcomander-crash.log`; marques `aboutToQuit` i `Exit (atexit)`.
   - `main_window.py`: `run_operation` i slots de progrés/error protegits amb `try/except` (una excepció en un slot pot tancar l'app).

@@ -1,5 +1,29 @@
 # Changelog JMComander
 
+## Versió 6.9.65 - Desembre 2026
+
+### Access violation en copiar molta informació a un USB
+
+El programa es tancava de cop (Windows *access violation*, no una excepció de
+Python) mentre s'omplia un USB amb molts fitxers.
+
+- **Causa**: `FileSystemProxyModel` guardava un `QModelIndex` cru; cada refresc
+  del `DirectoryWatcher` (debounce de 300 ms) feia `source_model.setRootPath("")`
+  + `setRootPath(path)`, cosa que destrueix els nodes del `QFileSystemModel` i
+  deixava l'índex apuntant a memòria alliberada. En re-filtrar, `filePath()`
+  sobre l'índex penjat provocava la violació d'accés.
+- **`src/ui/file_system_model.py`**: l'arrel es guarda com a
+  `QPersistentModelIndex` (s'invalida sol) i, sobretot, es compara sempre per
+  **path normalitzat** (`current_root_path`); `filterAcceptsRow` ja no
+  desreferencia mai l'índex guardat. `_normalize_path` i `_is_under` nous.
+- **`src/ui/panel.py`**: `_on_watcher_refresh` ja no fa `setRootPath("")`; només
+  canvia l'arrel si és diferent i torna a aplicar l'índex amb
+  `invalidateFilter()`. Els quatre llocs que fixen l'arrel passen també el path.
+- Test nou `test_proxy_model.py` (26 comprovacions) amb reset del model simulat;
+  `test_tooltip.py`, `test_mtp_copy.py` i `test_panel_activation.py` segueixen
+  passant.
+
+
 ## Versió 6.9.64 - Desembre 2026
 
 ### Diagnòstic de tancaments inesperats (còpia gran a USB)
