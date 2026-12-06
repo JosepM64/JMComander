@@ -1,5 +1,31 @@
 # Changelog JMComander
 
+## Versió 6.9.66 - Desembre 2026
+
+### El llançador d'aplicacions obre qualsevol tipus de programa
+
+El menú "Gestionar aplicaciones" només sabia obrir `.exe` i, amb pegats, `.bat`,
+`.cmd` i `.vbs`; els accessos directes (`.lnk`), els `.url`, els `.msc`, els
+fitxers associats i les apps de la Microsoft Store no arrencaven.
+
+- **`src/core/app_launcher.py`**: nova funció `launch_app()` que ho obre tot amb
+  ShellExecute (`os.startfile`): executables, `.bat`/`.cmd`, `.vbs`, `.ps1`,
+  `.lnk`, `.url`, `.appref-ms`, `.msc`, arxius associats i protocols
+  (`shell:AppsFolder\...` per a apps de la Store, `ms-settings:`...). Els `.ps1`
+  s'executen amb `powershell -ExecutionPolicy Bypass -File`; els `.bat`/`.cmd`
+  amb un directori de treball UNC ja no cauen a `C:\Windows`. Els noms sense
+  ruta (`notepad.exe`) es resolen via `PATH` i, si l'app ho demana, surt el
+  diàleg d'elevació d'UAC (abans fallava amb error 740).
+- **`src/ui/main_window.py`**: `_launch_app` deixa anar el `subprocess` antic i
+  crida `launch_app`; s'elimina el `shell=True` i el trencament d'arguments per
+  espais (ara els arguments es passen sencers i amb les cometes intactes).
+- **`src/ui/app_launcher_editor.py`**: el selector de fitxers accepta
+  `*.exe *.com *.bat *.cmd *.vbs *.ps1 *.lnk *.url *.msc *.cpl *.appref-ms`.
+- Test nou `test_app_launcher.py` (30 comprovacions): `.bat`, `.cmd`, `.vbs`,
+  `.ps1` i `.lnk` reals (amb espais i accents al path), arguments amb espais,
+  directori de treball, `shell:AppsFolder` (obert i tancat al test), variables
+  d'entorn, camins relatius i errors de fitxer inexistent.
+
 ## Versió 6.9.65 - Desembre 2026
 
 ### Access violation en copiar molta informació a un USB

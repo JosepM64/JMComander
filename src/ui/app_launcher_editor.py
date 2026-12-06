@@ -28,7 +28,10 @@ class AppEditDialog(QDialog):
 
         layout = QVBoxLayout(self)
 
-        info_label = QLabel("Selecciona el ejecutable (.exe, .bat, .cmd, .vbs) de la aplicación:")
+        info_label = QLabel(
+            "Selecciona el programa, script o acceso directo "
+            "(.exe, .bat, .cmd, .vbs, .ps1, .lnk, .url...):"
+        )
         layout.addWidget(info_label)
 
         form_layout = QFormLayout()
@@ -41,7 +44,9 @@ class AppEditDialog(QDialog):
 
         path_layout = QHBoxLayout()
         self.input_path = QLineEdit(path)
-        self.input_path.setPlaceholderText("Ruta al ejecutable (.exe, .bat, .cmd, .vbs)")
+        self.input_path.setPlaceholderText(
+            "Ruta al programa, script, acceso directo o comando (ej. notepad.exe)"
+        )
         btn_browse = QPushButton("...")
         btn_browse.setFixedWidth(30)
         btn_browse.clicked.connect(self.browse_path)
@@ -73,9 +78,11 @@ class AppEditDialog(QDialog):
     def browse_path(self):
         d = QFileDialog.getOpenFileName(
             self,
-            "Seleccionar Ejecutable",
+            "Seleccionar Programa",
             self.input_path.text(),
-            "Ejecutables (*.exe *.bat *.cmd *.vbs);;Todos los archivos (*.*)",
+            "Programas y accesos directos "
+            "(*.exe *.com *.bat *.cmd *.vbs *.ps1 *.lnk *.url *.msc *.cpl *.appref-ms);;"
+            "Todos los archivos (*.*)",
         )
         if d and d[0]:
             self.input_path.setText(d[0])

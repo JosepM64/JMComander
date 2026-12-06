@@ -46,6 +46,11 @@ send2trash, rarfile, py7zr, paramiko, cryptography, bcrypt, mutagen, numpy, musi
 ```
 
 ## Últimes versions
+- **v6.9.66** (2026-12-06): El llançador d'aplicacions obre qualsevol tipus de programa
+  - `app_launcher.py`: `launch_app()` via ShellExecute (`os.startfile`) — `.exe`/`.com`, `.bat`/`.cmd`, `.vbs`, `.ps1` (amb `powershell -ExecutionPolicy Bypass -File`), `.lnk`, `.url`, `.appref-ms`, `.msc`, fitxers associats i protocols (`shell:AppsFolder\...`, `ms-settings:`); resol noms via `PATH` i permet UAC.
+  - `main_window.py`: `_launch_app` deixa el `subprocess`/`shell=True` i passa els arguments sencers (cometes incloses); `app_launcher_editor.py` accepta tots els tipus al diàleg.
+  - `.bat`/`.cmd` amb cwd UNC ja no arrenquen cmd a `C:\Windows`.
+  - Test `test_app_launcher.py` 30 checks ALL PASS (bat/cmd/vbs/ps1/lnk reals, args amb espais, cwd, shell:AppsFolder).
 - **v6.9.65** (2026-12-02): Access violation en copiar molta informació a un USB
   - `file_system_model.py`: l'arrel del proxy ja no és un `QModelIndex` cru sinó `QPersistentModelIndex` + `current_root_path` normalitzat; `filterAcceptsRow` compara paths i mai desreferencia l'índex guardat (era la línia del crash: `filePath(current_root_source_index)`).
   - `panel.py`: `_on_watcher_refresh` ja no fa `setRootPath("")` a cada refresc de 300 ms (destruïa nodes del `QFileSystemModel` i deixava l'índex penjat); només canvia l'arrel si difereix i reaplica amb `invalidateFilter()`.

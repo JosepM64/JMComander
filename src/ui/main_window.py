@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.core.actions import ActionContext, action_registry
-from src.core.app_launcher import AppLauncher
+from src.core.app_launcher import AppLauncher, launch_app
 from src.core.bookmarks import BookmarkManager
 from src.core.config import ConfigManager
 from src.core.engine import OperationEngine
@@ -513,25 +513,10 @@ class MainWindow(QMainWindow):
 
     def _launch_app(self, app):
         try:
-            import subprocess  # noqa: PLC0415
-
-            exe_path = app["path"]
-            args = app.get("args", "").strip()
-
             cwd = self.active_panel.current_path
-            ext = os.path.splitext(exe_path)[1].lower()
-
-            if ext == ".vbs":
-                cmd = ["wscript.exe", exe_path] + (args.split() if args else [])
-                subprocess.Popen(cmd, cwd=cwd)
-            elif ext in (".bat", ".cmd"):
-                cmd = [exe_path] + (args.split() if args else [])
-                subprocess.Popen(cmd, cwd=cwd, shell=True)
-            elif args:
-                subprocess.Popen([exe_path] + args.split(), cwd=cwd)  # noqa: RUF005
-            else:
-                subprocess.Popen(exe_path, cwd=cwd)
-        except Exception as e:  # noqa: BLE001
+            launch_app(app["path"], app.get("args", ""), cwd)
+        except Exception as e:
+            logger.exception("Error llançant %s", app.get("name"))
             QMessageBox.warning(self, "Error", f"No se pudo ejecutar {app['name']}:\n{e!s}")
 
     def open_app_launcher_manager(self):
