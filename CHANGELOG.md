@@ -1,5 +1,21 @@
 # Changelog JMComander
 
+## Versió 6.9.67 - Desembre 2026
+
+### Els scripts s'executen des de la seva pròpia carpeta
+
+El llançador d'aplicacions obria els `.bat`/`.cmd` amb el directori del panell
+actiu com a `cwd`. Els scripts que fan servir camins relatius (ComfyUI:
+`.\python_embeded\python.exe`) fallaven amb "El sistema no puede encontrar la
+ruta especificada" quan el panell no era la carpeta del script.
+
+- `src/core/app_launcher.py`: `.bat`, `.cmd` i `.ps1` s'executen sempre amb la
+  carpeta del script com a directori de treball, igual que amb un doble clic a
+  l'Explorador. Si el script és en una ruta UNC es descarta el `cwd` (cmd.exe no
+  admet UNC). Els `.exe` i la resta mantenen el directori del panell.
+- Test `test_app_launcher.py` ampliat amb el cas ComfyUI (script que crida un
+  altre fitxer per camí relatiu) i `test_bat_menu.py` des del menú real.
+
 ## Versió 6.9.66 - Desembre 2026
 
 ### El llançador d'aplicacions obre qualsevol tipus de programa

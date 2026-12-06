@@ -96,7 +96,9 @@ def launch_app(path, args="", cwd=None):
     ``.vbs``, ``.ps1``...), els accessos directes (``.lnk``, ``.url``,
     ``.appref-ms``), els fitxers associats i els protocols (``shell:AppsFolder``,
     ``ms-settings:``...). També resol els noms sense extensió via ``PATH`` i
-    demana elevació si l'aplicació ho requereix.
+    demana elevació si l'aplicació ho requereix. Els scripts (``.bat``,
+    ``.cmd``, ``.ps1``) s'executen des de la seva pròpia carpeta perquè els
+    camins relatius funcionin igual que amb un doble clic a l'Explorador.
     """
     target = _clean_target(path)
     if not target:
@@ -106,18 +108,23 @@ def launch_app(path, args="", cwd=None):
     arguments = (args or "").strip()
     workdir = cwd if cwd and os.path.isdir(cwd) else None
     target = _resolve_target(target, workdir)
-
-    logger.info("Llançant %r args=%r cwd=%r", target, arguments, workdir)
-
     ext = os.path.splitext(target)[1].lower()
 
-    if ext == ".ps1":
-        _run_powershell(target, arguments, workdir)
-        return target
+    # Els scripts s'executen des de la seva propia carpeta, com en fer doble
+    # clic a l'Explorador: si no, els camins relatius (.\python_embeded\...)
+    # fallen quan el panell actiu es una altra carpeta.
+    if ext in (".bat", ".cmd", ".ps1"):
+        workdir = os.path.dirname(target) or None
 
     # cmd.exe no admet un directori de treball UNC: cauria a C:\Windows
     if ext in (".bat", ".cmd") and workdir and workdir.startswith("\\\\"):
         workdir = None
+
+    logger.info("Llançant %r args=%r cwd=%r", target, arguments, workdir)
+
+    if ext == ".ps1":
+        _run_powershell(target, arguments, workdir)
+        return target
 
     _shell_open(target, arguments, workdir)
     return target

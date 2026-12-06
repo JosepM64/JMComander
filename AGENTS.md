@@ -46,6 +46,9 @@ send2trash, rarfile, py7zr, paramiko, cryptography, bcrypt, mutagen, numpy, musi
 ```
 
 ## Últimes versions
+- **v6.9.67** (2026-12-07): Els scripts s'executen des de la seva pròpia carpeta
+  - `app_launcher.py`: `.bat`, `.cmd` i `.ps1` fixen el `cwd` a la carpeta del script (com el doble clic a l'Explorador); abans s'heretava el panell actiu i els camins relatius tipus ComfyUI `.\python_embeded\python.exe` fallaven. Els `.exe` mantenen el cwd del panell; scripts en UNC segueixen sense `cwd`.
+  - Test `test_app_launcher.py` amb regressió ComfyUI i `test_bat_menu.py` (menú real) ALL PASS.
 - **v6.9.66** (2026-12-06): El llançador d'aplicacions obre qualsevol tipus de programa
   - `app_launcher.py`: `launch_app()` via ShellExecute (`os.startfile`) — `.exe`/`.com`, `.bat`/`.cmd`, `.vbs`, `.ps1` (amb `powershell -ExecutionPolicy Bypass -File`), `.lnk`, `.url`, `.appref-ms`, `.msc`, fitxers associats i protocols (`shell:AppsFolder\...`, `ms-settings:`); resol noms via `PATH` i permet UAC.
   - `main_window.py`: `_launch_app` deixa el `subprocess`/`shell=True` i passa els arguments sencers (cometes incloses); `app_launcher_editor.py` accepta tots els tipus al diàleg.
